@@ -332,6 +332,10 @@ function intro(){
 const hide=on=>{document.body.classList.toggle('scalp',on);$('#sc').setAttribute('aria-checked',on);store.set('hidepay',on)};hide(store.get('hidepay',false));
 $('#sc').onclick=()=>{hide(!document.body.classList.contains('scalp'));if(view==='rates')go('buy')};$('#help').onclick=intro;
 for(const t of['gesturestart','gesturechange'])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
+// iPhones can still slide the whole page, so a drag that starts out sideways is stopped here. Up and down is left alone.
+{let x=0,y=0,way=0;addEventListener('touchstart',e=>{x=e.touches[0].clientX;y=e.touches[0].clientY;way=0},{passive:true});
+addEventListener('touchmove',e=>{const t=e.touches[0],a=Math.abs(t.clientX-x),b=Math.abs(t.clientY-y);if(!way&&a+b>3)way=a>b?1:2;
+  if((way===1||e.touches.length>1)&&e.cancelable&&!/^(INPUT|TEXTAREA)$/.test(e.target.tagName))e.preventDefault()},{passive:false})}
 function go(v){hits=null;view=v;who=null;if(v!=='buy')$('#q').value='';say('');draw();scrollTo(0,0);if(v==='team')refresh()}
 for(const v of['buy','mine','rates','past','team'])$('#nav-'+v).onclick=()=>{if(v==='buy'&&view==='buy'&&!hits&&!$('#q').value)setF='';go(v)};       // tapping Buylist again closes the open set
 $('#q').oninput=()=>{hits=null;view='buy';say('');draw()};
@@ -372,16 +376,19 @@ $('#view').addEventListener('click',async e=>{
 });
 
 /* ---------- start ---------- */
+// The loading screen stays until there is something to show, and at least long enough not to flicker.
+const loaded=()=>{const s=$('#splash');if(!s||s.dataset.going)return;s.dataset.going=1;setTimeout(()=>{s.classList.add('done');setTimeout(()=>s.remove(),300)},Math.max(0,800-performance.now()))};
 (async()=>{
   try{
     const[a,b]=await Promise.all(['cards.json','catalog.json'].map(f=>fetch(f).then(r=>{if(!r.ok)throw r.status;return r.json()})));
     for(const[p,n,no,g,r,k,v]of b.rows){const c={p,n,no,g:b.sets[g][0],old:b.sets[g][1],r:b.rar[r],k,v};c.q=(n+' '+no+' '+c.g).toLowerCase();byId.set(p,c)}
     for(const x of a.cards){const c=byId.get(x.p);if(c)Object.assign(c,x,{pic:true})}D=a;
-  }catch{return say('The card list did not load. Reload the page.',true)}
+  }catch{loaded();return say('The card list did not load. Reload the page.',true)}
   say('');const enter=()=>installed()?joinScreen():welcome();
-  if(S?.me){take(S);draw();await refresh()}
+  if(S?.me){take(S);draw();loaded();await refresh()}
   else if(session){try{const s=await rpc('sync');if(s.me){live=true;take(s);draw()}else enter()}catch{enter()}}
   else enter();
+  loaded();
   setInterval(()=>{if(!document.hidden&&me())refresh()},20000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me())refresh()});addEventListener('online',()=>me()&&refresh());
 })();
