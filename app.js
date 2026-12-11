@@ -162,7 +162,7 @@ function drawRates(V){
     upTo=top=>{const lo=Math.min(fixed?me().rate:T_[0][1],top),hi=fixed?lo:Math.min(Math.max(...T_.map(x=>x[1])),top);return lo===hi?lo:lo+'-'+hi},
     li=(a,p,on)=>`<li${on?' class="on"':''}><span>${a}${on?'<span class="sub">Your list is here</span>':''}</span><span class="num">${p}%</span></li>`;
   V.innerHTML=`<div class="mine"><h2 style="margin-top:0">${admin()?'Team rates':'Your rates'}${fixed?'':` <span class="aside">(up to ${Math.max(...T_.map(x=>x[1]))}%)</span>`}</h2><p class="note">Percent of market price. ${fixed?'':'Each rate covers that part of the list.'}</p>
-  <ul class="rates">${fixed?li('Your list',me().rate):T_.map((x,i)=>li(!T_[1]?'Any list':!i?`First ${bucks(T_[1][0])}`:T_[i+1]?`Next ${bucks(T_[i+1][0]-x[0])}`:`Everything above ${bucks(x[0])}`,x[1],x===at)).join('')}</ul>
+  <ul class="rates">${fixed?li('Your list',me().rate):T_.map((x,i)=>li(!T_[1]?'Any list':T_[i+1]?`${bucks(x[0]||1)} - ${bucks(T_[i+1][0])}`:`${bucks(x[0])}+`,x[1],x===at)).join('')}</ul>
   <h2>Set rates <span class="aside">(random, low demand, but will take at lower %s)</span></h2>
   <ul class="rates">${li('Baby shinies, $1 to $10',R().shiny??75)}${li("Half art ex's",R().half??70)}${li('V, and VMAX up to $5',R().v??80)}${li('Trainers up to $10, except 30th Celebration',R().trainer_pay??80)}${CEILINGS.map(([k,n,why])=>li(`${n} (${why})`,upTo(ceil(k)))).join('')}</ul></div>`;
 }
