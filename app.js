@@ -1,0 +1,295 @@
+{
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const usd=n=>n==null||!isFinite(n)?'—':(n<0?'−':'')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const SURE=.7,store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}},del(k){try{localStorage.removeItem(k)}catch{}}};
+const say=(t,bad)=>{const m=$('#msg');m.textContent=t||'';m.className='msg'+(bad?' bad':'')};
+const uid=()=>Date.now().toString(36)+'-'+Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>(b%36).toString(36)).join('');
+
+/* ---------- connection to the team database ---------- */
+const URL_=window.TEAM_URL||'https://bavcepyydfgozjdosusr.supabase.co',KEY='sb_publishable_yuiCPIEBh5eP2pH7Kovbzg_-0jFqMgX';   // public by design; the database does the guarding
+class Fail extends Error{constructor(code,detail){super(code);this.code=code;this.detail=detail}}
+async function http(path,body,token){
+  let r;try{r=await fetch(URL_+path,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)})}catch{throw new Fail('offline')}
+  const j=await r.json().catch(()=>null);if(r.ok)return j;
+  if(r.status>=500||r.status===429)throw new Fail(r.status===429?'busy':'offline');
+  throw new Fail(j?.error_code||j?.message||j?.error||'failed',j?.details);
+}
+let session=store.get('session',null),refreshing=null;
+const keep=j=>{session={a:j.access_token,r:j.refresh_token,x:Date.now()+(j.expires_in||3600)*1000};store.set('session',session)};
+async function token(){
+  if(!session)throw new Fail('signed_out');
+  if(session.x-Date.now()>60000)return session.a;
+  refreshing??=http('/auth/v1/token?grant_type=refresh_token',{refresh_token:session.r}).then(keep).finally(()=>refreshing=null);
+  try{await refreshing}catch(e){if(/refresh_token|invalid/.test(e.code))throw new Fail('signed_out');throw e}
+  return session.a;
+}
+const rpc=async(f,b={})=>http('/rest/v1/rpc/'+f,b,await token());
+
+/* ---------- state: last known copy, plus buys waiting for signal ---------- */
+let D=null,byId=new Map(),S=store.get('team',null),Q=store.get('queue',[]),T=null,ov=new Map();
+let view='buy',seg=null,setF='',hits=null,who=null,live=false;
+const me=()=>S?.me,admin=()=>me()?.role==='admin';
+function take(s){S=s;ov=new Map((s.changes||[]).map(o=>[o.pid,o]));store.set('team',s);const m=me();
+  document.body.classList.toggle('out',!m);document.body.classList.toggle('admin',admin());document.body.classList.toggle('own',!!m);$('#scT').textContent=admin()?'Scalper mode':'Hide pay'}
+async function flush(){
+  for(const b of[...Q]){
+    try{await rpc('add_buy',{p_id:b.id,p_pid:b.pid,p_variant:b.v,p_qty:b.qty,p_offline:true,p_at:new Date(b.at).toISOString()})}
+    catch(e){if(['offline','busy','signed_out','not_a_member'].includes(e.code))throw e;say(`One saved buy could not be added: ${b.qty} × ${byId.get(b.pid)?.n||'card'}.`,true)}
+    Q=Q.filter(x=>x.id!==b.id);store.set('queue',Q)}
+}
+let syncing=null;
+const sync=()=>syncing??=(async()=>{
+  try{if(me())await flush();const s=await rpc('sync');live=true;
+    if(!s.me&&me()){S=null;store.del('team');document.body.classList.add('out');joinScreen('Your access is turned off. Ask the person who invited you.');return}
+    take(s);if(admin()&&view==='team')T=await rpc('admin_overview');
+  }catch(e){live=false;if(e.code==='signed_out'&&me())say('Please sign in again to update.',true)}
+  finally{syncing=null}
+})();
+const calm=()=>!document.querySelector('dialog[open]')&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName);
+async function refresh(){await sync();if(me()&&calm()){hits?showHits():draw()}else drawBar()}
+
+/* ---------- rules ---------- */
+const mkt=(c,v)=>{const x=(v&&c.v.find(a=>a[0]===v))||c.v[0];return x?x[1]:null};
+const setName=g=>g.replace(/^[A-Z]+\d*: |^SM - |^XY - /,'');
+const R=()=>S?.rules||{line:15,trainer:3,high:10,low:30};
+// Pay: baby shinies have their own rate; otherwise a personal rate if the admin set one, or the tier this round's list has reached.
+const baby=c=>(c.r==='Shiny Rare'||c.r==='Shiny Holo Rare'&&!/ (V|VMAX|VSTAR)( |$)/.test(c.n))&&mkt(c)>=1&&mkt(c)<=10;
+const tiers=()=>[...(R().tiers||[[0,80]])].sort((a,b)=>a[0]-b[0]);
+const tier=t=>tiers().filter(x=>x[0]<=t).pop()[1];
+const rateFor=(c,total)=>admin()?me().rate:baby(c)?R().shiny??75:me()?.rate??tier(total??sum(now(),val));
+const high=c=>(mkt(c)??99)>=R().line;
+const listed=c=>ov.get(c.p)?.listed??!!c.pic;
+const cap=c=>ov.get(c.p)?.cap??(c.k==='T'?R().trainer:high(c)?R().high:R().low);       // null means no limit
+const note=c=>ov.get(c.p)?.note||c.note||'';
+const FULL=/Illustration|Ultra Rare|Secret|Hyper|Full Art|Alternate/i,STARS=/pikachu|charizard|gengar|vaporeon|jolteon|flareon|espeon|umbreon|leafeon|glaceon|sylveon/i;
+function verdict(c){
+  const p=mkt(c),L=R().line,o=ov.get(c.p);
+  if(o?.listed===false)return['bad','Not wanted right now'];
+  if(listed(c)){
+    if(c.ask&&!o?.listed&&(p==null||p>L))return['warn','On the list, but ask before buying 30th Celebration singles over $'+L];
+    return p==null?['warn','On the list. No market price available']:['good','On the list'];
+  }
+  if(c.k==='I')return['bad','Not wanted: no item cards'];
+  if(/Black Bolt|White Flare/.test(c.g))return['bad','Not wanted: no Black Bolt or White Flare'];
+  if(c.old)return['bad','Not wanted: older than Sword & Shield'];
+  if(p==null)return['warn','Ask first. No market price available'];
+  if(/Delta Reign/.test(c.g))return p<4?['good','Wanted: Delta Reign under $4']:['bad','Not wanted: Delta Reign needs to be under $4'];
+  if(c.k==='T')return p<L?['warn','Ask first: only select trainers']:['bad','Not wanted: this trainer is not on the list'];
+  if(/^Shiny (Holo )?Rare$/.test(c.r)&&!/ (V|VMAX|VSTAR)( |$)/.test(c.n))return baby(c)?['good','Wanted: baby shiny, $1 to $10']:['bad','Not wanted: baby shinies need to be $1 to $10'];
+  if(/Chaos Rising/.test(c.g))return /Greninja/.test(c.n)&&/Special Illustration/.test(c.r)?['bad','Not wanted: Greninja special illustration rare']:p<L?['good','Wanted: any Chaos Rising card']:['warn','Ask first: over $'+L+' and not on the list'];
+  if(p>=L)return['bad','Not wanted: $'+L+' or more and not on the list'];
+  if(c.r==='Double Rare'&&STARS.test(c.n))return['good','Wanted: Pikachu, Charizard, Gengar and Eeveelution ex'];
+  return FULL.test(c.r+' '+c.n)||/^Shiny/.test(c.r)?['good','Wanted: illustration rare or full art under $'+L]:['warn','Ask first: not an illustration rare or full art'];
+}
+const low=c=>!high(c)&&(listed(c)||((FULL.test(c.r+' '+c.n)||baby(c)||/^Shiny/.test(c.r))&&verdict(c)[0]==='good'));
+
+/* ---------- counts and lists ---------- */
+const have=pid=>(+S?.counts?.[pid]||0)+Q.filter(b=>b.pid===pid).reduce((a,b)=>a+b.qty,0);
+const left=c=>{const k=cap(c);return k==null?null:Math.max(0,k-have(c.p))};
+const mine=()=>{
+  const w=Q.map(b=>({...b,m:mkt(byId.get(b.pid)||{v:[]},b.v),wait:true,status:'bought',round:S?.round?.id})),a=[...w,...(S?.buys||[]).map(b=>({...b,at:+new Date(b.at)}))];
+  if(w.length){const t=a.filter(b=>b.round===S?.round?.id).reduce((x,b)=>x+(b.m??0)*b.qty,0);for(const b of w){const c=byId.get(b.pid);b.rate=c?rateFor(c,t):null}}return a};
+const now=()=>mine().filter(b=>b.round===S?.round?.id);
+const owed=b=>b.m==null||b.rate==null?0:b.m*b.rate/100*b.qty;
+const sum=(L,f)=>L.reduce((a,b)=>a+f(b),0),qty=b=>b.qty,val=b=>(b.m??0)*b.qty;
+function group(L){const m=new Map();for(const b of L){const k=b.pid+'|'+b.v,g=m.get(k);g?g.qty+=b.qty:m.set(k,{...b,key:k})}return[...m.values()].sort((a,b)=>val(b)-val(a))}
+const nm=b=>{const c=byId.get(b.pid);return c?[c.n,c.no,setName(c.g)]:['Card '+b.pid,'','']};
+
+/* ---------- drawing ---------- */
+const pic=c=>c.im?`<span class="pic" style="background-image:url(img/s${c.im[0]}.jpg);background-position:${c.im[1]%5*25}% ${(c.im[1]/5|0)*100/3}%"></span>`:`<span class="pic"><img loading="lazy" alt="" src="https://tcgplayer-cdn.tcgplayer.com/product/${+c.p}_200w.jpg" onerror="this.remove()"></span>`;
+function tile(c){
+  const h=have(c.p),k=cap(c),p=mkt(c),n=Math.min(k??0,10),r=rateFor(c,TOTAL);
+  return `<button class="card ${k!=null&&h>=k?'full':''}" data-c="${c.p}">${pic(c)}<b>${esc(c.n)}</b><span class="sub">${esc(c.no)} · ${esc(setName(c.g))}</span><span class="pr"><span class="num">${usd(p)}</span><span class="pay mine">${p==null||r==null?'':'you get '+usd(p*r/100)}</span></span>${k==null?`<span class="left good">No limit</span>`:`<span class="pips" aria-hidden="true">${Array.from({length:n},(_,i)=>`<i class="${i<Math.ceil(h/k*n)?'on':''}"></i>`).join('')}</span><span class="left">${h>=k?'All taken':`${k-h} left`}</span>`}${note(c)?`<span class="sub warn">${esc(note(c))}</span>`:''}</button>`;
+}
+const row=c=>{const v=verdict(c);return `<button class="hit" data-c="${c.p}"><span><b>${esc(c.n)}</b><span class="sub">${esc(c.no)} · ${esc(setName(c.g))}</span><span class="${v[0]}" style="font-size:14px">${esc(v[1])}</span></span><span class="num" style="font-size:20px">${usd(mkt(c))}</span></button>`};
+function find(q){const w=q.toLowerCase().split(/\s+/).filter(Boolean),o=[];if(!w.length)return o;
+  for(const c of byId.values())if(w.every(x=>c.q.includes(x)))o.push(c);
+  const rank={good:0,warn:1,bad:2};return o.sort((a,b)=>listed(b)-listed(a)||rank[verdict(a)[0]]-rank[verdict(b)[0]]||(mkt(b)??0)-(mkt(a)??0)).slice(0,40)}
+let TOTAL=0;
+function draw(){
+  if(!D||!me())return;TOTAL=sum(now(),val);seg??=admin()?'high':'low';
+  for(const v of['buy','mine','past','team']){const b=$('#nav-'+v);view===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}
+  const V=$('#view'),q=$('#q').value.trim();
+  if(view==='buy'&&q){const r=find(q);V.innerHTML=r.length?r.map(row).join(''):'<p class="note">No card found. Try just the name, or just the number, such as 116/086.</p>'}
+  else({buy:drawBuy,mine:drawMine,past:drawPast,team:drawTeam})[view](V);
+  drawBar();
+}
+function drawBuy(V){
+  const L=R().line,isLow=seg==='low',pool=[...byId.values()].filter(isLow?low:c=>high(c)&&listed(c)),
+    of=c=>isLow?setName(c.g):c.s||setName(c.g),names=[...new Set(pool.map(of))],order=isLow?null:D.sections.map(s=>s.n);
+  order?names.sort((a,b)=>(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99)):names.sort((a,b)=>newest(b,pool)-newest(a,pool));
+  if(setF&&!names.includes(setF))setF='';
+  const show=setF?[setF]:names,lim=isLow&&!setF?4:999,tr=R().trainer;
+  V.innerHTML=`<div class="seg" role="group" aria-label="Price"><button data-seg="low" aria-pressed="${isLow}">Under $${L}</button><button data-seg="high" aria-pressed="${!isLow}">$${L} and up</button></div>
+  <p class="lead">${isLow?`Illustration rares, full arts and baby shinies. NM cards only. ${R().low==null?'No limit':`Up to ${R().low} of each card`}, ${R().trainer} of each trainer. The count is shared with the whole team.`:'NM cards only. First come, first served. The count is shared with the whole team.'}</p>
+  <p class="sub" style="margin:10px 0 12px">TCGplayer market prices, ${esc(D.asOf)}${live?'':'. <b class="warn">No signal, counts may be out of date</b>'}</p>
+  <div class="filters"><select id="setF" aria-label="Set"><option value="">All sets</option>${names.map(n=>`<option ${n===setF?'selected':''}>${esc(n)}</option>`).join('')}</select></div>`+
+  show.map(n=>{const a=pool.filter(c=>of(c)===n).sort((x,y)=>(mkt(y)??0)-(mkt(x)??0)),s=D.sections.find(s=>s.n===n);return `<h2>${esc(n)}</h2>${s?.note&&!isLow?`<p class="note">${esc(s.note)}</p>`:''}<div class="grid">${a.slice(0,lim).map(tile).join('')}</div>${a.length>lim?`<button class="more" data-set="${esc(n)}">All ${a.length} from ${esc(n)}</button>`:''}`}).join('');
+}
+const age=new Map();const newest=(n,pool)=>{if(!age.has(n))age.set(n,Math.max(...pool.filter(c=>setName(c.g)===n).map(c=>c.p)));return age.get(n)};
+const ST={bought:'To hand in',received:'Received',paid:'Paid'};
+const lineRows=(L,pay)=>`<ul class="lines">${group(L).map(b=>{const[n,no,g]=nm(b);return `<li><span><b>${b.qty} × ${esc(n)}</b><span class="sub">${esc(no)} · ${esc(g)}</span></span><span style="text-align:right"><b>${usd(b.m)}</b>${pay?`<span class="sub mine">you get ${usd(owed(b))}</span>`:''}</span></li>`}).join('')}</ul>`;
+const bucks=n=>'$'+(+n).toLocaleString('en-US');
+const payText=()=>tiers().map(([a,p])=>a?`${p}% from ${bucks(a)}`:`${p}%`).join(', ')+`. Baby shinies ${R().shiny??75}%`;
+function payLine(t){if(admin())return'';if(me().rate!=null)return`<p class="note mine">Your rate is ${me().rate}% of market. Baby shinies ${R().shiny??75}%.</p>`;
+  const n=tiers().find(x=>x[0]>t);return`<p class="note mine">Your list pays ${tier(t)}% of market, baby shinies ${R().shiny??75}%.${n?` <b class="good">${usd(n[0]-t)} more takes the list to ${n[1]}%.</b>`:''}</p>`}
+function drawMine(V){
+  const L=now();
+  V.innerHTML=`<h2 style="margin-top:0">My list</h2>`+(L.length?`<dl><dt>Cards</dt><dd>${sum(L,qty)}</dd><dt>Market value</dt><dd>${usd(sum(L,val))}</dd><dt class="mine">You get</dt><dd class="good mine">${usd(sum(L,owed))}</dd></dl>${payLine(sum(L,val))}${Q.length?`<p class="warn"><b>${Q.length} waiting for signal.</b> They're saved on this phone.</p>`:''}<div class="acts"><button class="pri" id="share">Share list</button><button id="copy">Copy for spreadsheet</button></div>${lineRows(L,1)}
+  <h2>Recent buys</h2><ul class="lines">${L.sort((a,b)=>b.at-a.at).slice(0,100).map(b=>`<li><span>${b.qty} × ${esc(nm(b)[0])}<span class="sub">${new Date(b.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}${b.wait?' · waiting for signal':''}${b.over?' · <b class="bad">over the limit</b>':''}</span></span>${b.status==='bought'?`<button data-del="${esc(b.id)}">Remove</button>`:`<span class="tag good" style="justify-self:end">${ST[b.status]}</span>`}</li>`).join('')}</ul>`:'<p class="note">Nothing here yet. Scan or tap a card, choose how many, and it shows up here.</p>')+
+  `<h2>Account</h2><p class="note">Signed in as ${esc(me().name)}. <span id="off"><span>${window.offlineNote?.()||''}</span></span></p>${admin()?'<button id="out">Sign out</button>':''}`;
+}
+function drawPast(V){
+  const L=mine().filter(b=>b.round!==S.round?.id),by=[...new Set(L.map(b=>b.round))].sort((a,b)=>b-a);
+  V.innerHTML='<h2 style="margin-top:0">History</h2>'+(by.length?by.map(r=>{const a=L.filter(b=>b.round===r),st=['bought','received','paid'].filter(s=>a.some(b=>b.status===s));return `<details><summary>${new Date(Math.max(...a.map(b=>b.at))).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'})}: ${sum(a,qty)} cards<span class="mine">, ${usd(sum(a,owed))}</span> <span class="tag">${st.map(s=>ST[s]).join(', ')}</span></summary>${lineRows(a,1)}</details>`}).join(''):'<p class="note">Finished rounds are kept here.</p>');
+}
+function drawBar(){if(!me())return;const L=now();$('#bar').innerHTML=`<span><span class="num">${sum(L,qty)}</span><small>my cards</small></span><span><span class="num">${usd(sum(L,val))}</span><small>market</small></span><span class="mine"><span class="num good">${usd(sum(L,owed))}</span><small>you get</small></span>${view==='mine'?'':'<button data-go="mine">My list</button>'}`}
+
+/* ---------- team: only the admin account gets any of this from the database ---------- */
+function drawTeam(V){
+  if(!T){V.innerHTML='<p class="note">Loading your team…</p>';return}
+  const r=S.round.id,B=T.buys.filter(b=>b.round===r).map(b=>({...b,at:+new Date(b.at)})),my=me().rate,mem=new Map(T.members.map(m=>[m.id,m]));
+  if(who){const m=mem.get(who);if(m)return drawPerson(V,m,T.buys.filter(b=>b.member===who).map(b=>({...b,at:+new Date(b.at)})))}
+  const team=B.filter(b=>mem.get(b.member)?.role!=='admin'),over=B.filter(b=>b.over),codes=T.codes.filter(c=>c.active&&c.uses_left>0),s=T.settings;
+  V.innerHTML=`<h2 style="margin-top:0">${esc(S.round.name)}</h2><div class="stats"><span><span class="num">${sum(B,qty)}</span><small>cards, whole team</small></span><span><span class="num">${usd(sum(B,val))}</span><small>market value</small></span><span class="mine"><span class="num">${usd(sum(team.filter(b=>b.status!=='paid'),owed))}</span><small>you owe the team</small></span><span class="mine"><span class="num good">${usd(sum(B,b=>(b.m??0)*b.qty*(my??0)/100)-sum(team,owed))}</span><small>your cut</small></span></div>
+  ${over.length?`<p class="warn" style="margin:14px 0 0"><b>Bought over the limit without signal</b></p><ul class="lines">${over.map(b=>`<li><span>${b.qty} × ${esc(nm(b)[0])}<span class="sub">${esc(nm(b)[1])} · ${esc(mem.get(b.member)?.name)}</span></span><button data-del="${esc(b.id)}">Remove</button></li>`).join('')}</ul>`:''}
+  <h2>People</h2>${T.members.map(m=>{const a=B.filter(b=>b.member===m.id);return `<button class="person" data-who="${esc(m.id)}"><span><b>${esc(m.name)}</b>${m.role==='admin'?' <span class="tag">You</span>':''}${m.active?'':' <span class="tag bad">No access</span>'}<span class="sub">${sum(a,qty)} cards, ${usd(sum(a,val))} market<span class="mine"> · ${m.rate==null?'standard pay':m.rate+'%'}</span></span></span><span class="num mine" style="font-size:22px">${usd(sum(a,owed))}</span></button>`}).join('')}
+  <h2>Invite someone</h2><p class="note">Each code works once. They open the link, type their name and they're in.</p><div class="two"><div><label for="cl">Who is it for?</label><input id="cl" maxlength="40" autocomplete="off"></div><div><label for="cr">Own pay rate, %</label><input id="cr" inputmode="decimal" placeholder="Standard"></div></div><p class="sub" style="margin:6px 0 0">Leave the rate empty for standard pay: ${payText()}.</p><div class="acts"><button class="pri" id="mk">Create invite</button></div>
+  ${codes.length?`<ul class="lines">${codes.map(c=>`<li><span><span class="codeb">${esc(c.code.slice(0,4))} ${esc(c.code.slice(4))}</span><span class="sub">${esc(c.label||'No name')} · ${c.rate==null?'standard pay':c.rate+'%'}</span></span><span class="two"><button data-inv="${esc(c.code)}">Send</button><button data-kill="${c.id}">Cancel</button></span></li>`).join('')}</ul>`:''}
+  <h2>Limits</h2><div class="three"><div><label for="lt">Trainers</label><input id="lt" inputmode="numeric" value="${s.cap_trainer}"></div><div><label for="lh">$${s.price_line} and up</label><input id="lh" inputmode="numeric" value="${s.cap_high}"></div><div><label for="ll">Under $${s.price_line}</label><input id="ll" inputmode="numeric" placeholder="No limit" value="${s.cap_low??''}"></div></div><h2>Standard pay</h2><p class="note">Based on the market value someone brings in during a round. The rate covers their whole list.</p>${[0,1,2].map(i=>{const t=tiers()[i];return `<div class="two"><div><label for="ta${i}">From, $</label><input id="ta${i}" inputmode="decimal" ${i?'':'disabled'} value="${t?t[0]:''}"></div><div><label for="tp${i}">Pay, %</label><input id="tp${i}" inputmode="decimal" value="${t?t[1]:''}"></div></div>`}).join('')}<label for="ts">Baby shinies, %</label><input id="ts" inputmode="decimal" value="${s.shiny_rate}"><div class="acts"><button class="pri" id="lim">Save</button></div>
+  <h2>Finish this round</h2><p class="note">Starts everyone's counts from zero. Everything so far is kept in History.</p><div class="acts"><button id="tcopy">Copy team sheet</button><button id="nr">Start a new round</button></div>`;
+}
+function drawPerson(V,m,A){
+  const r=S.round.id,c=A.filter(b=>b.round===r),un=A.filter(b=>b.status==='bought'),rc=A.filter(b=>b.status==='received');
+  V.innerHTML=`<button class="link" id="back">Back to team</button><h2 style="margin-top:10px">${esc(m.name)}</h2><div class="stats"><span><span class="num">${sum(c,qty)}</span><small>cards this round</small></span><span><span class="num">${usd(sum(c,val))}</span><small>market value</small></span><span class="mine"><span class="num">${usd(sum(A.filter(b=>b.status!=='paid'),owed))}</span><small>not paid yet</small></span></div>
+  ${m.role==='admin'?'':`<div class="acts" style="flex-wrap:wrap"><button data-st="received" ${un.length?'':'disabled'}>Received all (${sum(un,qty)})</button><button data-st="paid" ${rc.length?'':'disabled'}>Paid for received (${sum(rc,qty)})</button></div>`}
+  <fieldset><legend>Settings</legend><div class="two"><div><label for="pn">Name</label><input id="pn" maxlength="40" value="${esc(m.name)}"></div><div><label for="pr">${m.role==='admin'?'What you get paid':'Own pay rate'}, %</label><input id="pr" inputmode="decimal" ${m.role==='admin'?'':'placeholder="Standard"'} value="${m.rate??''}"></div></div><p class="sub" style="margin:8px 0 0">${m.role==='admin'?'':'Leave the rate empty for standard pay. '}A change covers this round, except cards already paid.</p><div class="acts"><button class="pri" id="ps">Save</button>${m.role==='admin'?'':`<button id="pa" class="${m.active?'bad':''}">${m.active?'Remove access':'Give access back'}</button>`}</div></fieldset>
+  <h2>Cards</h2>${A.length?`<ul class="lines">${A.slice(0,300).map(b=>{const[n,no,g]=nm(b);return `<li><span>${b.qty} × ${esc(n)}<span class="sub">${esc(no)} · ${esc(g)} · ${usd(b.m)}${b.over?' · <b class="bad">over the limit</b>':''}</span></span><span class="two" style="align-items:center"><span class="tag">${ST[b.status]}</span><button data-del="${esc(b.id)}">Remove</button></span></li>`}).join('')}</ul>`:'<p class="note">No cards yet.</p>'}`;
+}
+
+/* ---------- card sheet ---------- */
+const WHY={limit_reached:d=>+d?`Someone got there first. Only ${+d} left.`:'Someone got there first. None left.',not_a_member:()=>'You no longer have access.',bad_quantity:()=>'Enter between 1 and 200.',unknown_card:()=>'This card is not in the team list yet.',busy:()=>'Too many tries. Wait a minute.',offline:()=>'No signal. Try again in a moment.',signed_out:()=>'Please sign in again.'};
+const why=e=>(WHY[e.code]||(()=>'That did not work. Try again.'))(e.detail);
+function openCard(c){
+  const d=$('#dlg'),vd=verdict(c);let v=c.v[0]?.[0]||'';const o=ov.get(c.p);
+  d.innerHTML=`<div class="dh">${pic(c)}<div><h3>${esc(c.n)}</h3><span class="sub">${esc(c.no)} · ${esc(setName(c.g))}</span><p class="verdict ${vd[0]}">${esc(vd[1])}</p>${note(c)?`<p class="warn" style="margin:6px 0 0">${esc(note(c))}</p>`:''}</div></div>
+  ${c.v.length>1?`<label for="dv">Version</label><select id="dv" style="width:100%">${c.v.map(a=>`<option value="${esc(a[0])}">${esc(a[0])}, ${usd(a[1])}</option>`).join('')}</select>`:''}
+  <dl id="dd"></dl><label for="dq">How many are you buying?</label><div class="step"><button type="button" data-n="-1" aria-label="One fewer">−</button><input id="dq" inputmode="numeric" value="1"><button type="button" data-n="1" aria-label="One more">+</button></div>
+  <p id="dw" class="verdict" role="status"></p><div class="acts"><button type="button" id="dx">Close</button><button type="button" class="pri" id="dl"></button></div>
+  ${admin()?`<fieldset><legend>Admin</legend><label for="ao">Buylist</label><select id="ao" style="width:100%"><option value="">Standard rules</option><option value="1" ${o?.listed===true?'selected':''}>Always on the list</option><option value="0" ${o?.listed===false?'selected':''}>Not wanted</option></select><div class="two"><div><label for="ac">Limit</label><input id="ac" inputmode="numeric" placeholder="Standard" value="${o?.cap??''}"></div><div><label for="an">Note</label><input id="an" maxlength="120" value="${esc(o?.note||'')}"></div></div><div class="acts"><button type="button" id="as">Save for everyone</button></div></fieldset>`:''}`;
+  let stop='';
+  const upd=()=>{const k=cap(c),l=left(c),p=mkt(c,v),n=parseInt($('#dq').value)||0,r=rateFor(c),ok=n>=1&&n<=200&&(l==null||n<=l);
+    $('#dd').innerHTML=`<dt>Market price</dt><dd>${usd(p)}</dd>${r==null?'':`<dt class="mine">You get (${r}%)</dt><dd class="good mine">${usd(p==null?null:p*r/100)}</dd>`}<dt>${k==null?'Limit':'Left for the team'}</dt><dd>${k==null?'None':`${l} of ${k}`}</dd>`;
+    const w=$('#dw');w.className='verdict '+(stop||!ok?'bad':'');w.textContent=stop||(n<1||n>200?'Enter between 1 and 200.':l===0?'All taken.':!ok?`Only ${l} left.`:l==null?'':`${l-n} left after this.`);
+    const b=$('#dl');b.disabled=!ok;b.textContent=vd[0]==='bad'?'Add anyway':high(c)?'Lock it in':'Add to list'};
+  d.oninput=e=>{stop='';if(e.target.id==='dv')v=e.target.value;if(['dv','dq'].includes(e.target.id))upd()};
+  d.onclick=async e=>{
+    const t=e.target;if(t===d||t.id==='dx')return d.close();
+    if(t.dataset?.n){stop='';$('#dq').value=Math.max(1,(parseInt($('#dq').value)||0)+ +t.dataset.n);return upd()}
+    if(t.id==='as'){t.disabled=true;const a=$('#ao').value,k=$('#ac').value.trim();
+      try{await rpc('admin_set_card',{p_pid:c.p,p_listed:a===''?null:a==='1',p_cap:k===''?null:Math.max(0,parseInt(k)||0),p_note:$('#an').value});d.close();say('Saved for everyone.');await refresh()}catch(x){t.disabled=false;stop=why(x);upd()}return}
+    if(t.id==='dl'){const n=parseInt($('#dq').value);t.disabled=true;t.textContent='Saving…';
+      const b={id:uid(),pid:c.p,v,qty:n,at:Date.now()};
+      try{await rpc('add_buy',{p_id:b.id,p_pid:b.pid,p_variant:v,p_qty:n});S.counts[c.p]=(+S.counts[c.p]||0)+n;d.close();say(`${high(c)?'Locked in':'Added'} ${n} × ${c.n}.`);refresh()}
+      catch(x){if(x.code==='offline'){Q.push(b);store.set('queue',Q);live=false;d.close();say(`No signal. ${n} × ${c.n} is saved on this phone and will sync later.`);hits?showHits():draw();return}
+        stop=why(x);await sync();upd()}}
+  };
+  upd();d.showModal();
+}
+$('#dlg').addEventListener('close',()=>{if(hits)showHits();else if(me())draw()});
+
+/* ---------- photo: compare the picture itself, on this device ---------- */
+let matcher=null;
+const loadMatcher=()=>matcher??=fetch('prints.json?v=fb6bd053de').then(r=>{if(!r.ok)throw r.status;return r.json()}).then(j=>Matcher(j)).catch(e=>{matcher=null;throw e});
+async function scan(f){go('buy');say('Matching your photo…');
+  try{const[m,b]=await Promise.all([loadMatcher(),createImageBitmap(f)]);await new Promise(r=>setTimeout(r,30));hits=m.find(b);b.close?.();showHits()}catch{say('That photo could not be matched. Try again, or search by name.',true)}}
+function showHits(){
+  const L=hits.map(h=>[byId.get(h.pid),h.score]).filter(x=>x[0]),sure=L.length&&L[0][1]>=SURE,n=sure?L.filter(x=>x[1]>L[0][1]-.05).slice(0,4).length:4;
+  if(!sure)say('Not sure about this one. Fill the frame with one card and avoid glare.',true);
+  $('#view').innerHTML=L.length?`<h2 style="margin-top:0">${!sure?'Closest cards':n>1?'Same art, more than one printing':'Best match'}</h2>${sure&&n>1?'<p class="warn"><b>Match the number and any stamp before you buy.</b></p>':''}<p class="note">English cards only. Check the number on the card matches.</p><div class="grid">${L.slice(0,n).map(x=>tile(x[0])).join('')}</div>${sure&&L.length>n?`<h2>Not it?</h2>${L.slice(n,n+4).map(x=>row(x[0])).join('')}`:''}`:'';drawBar();
+}
+window.APP={loadMatcher,openCard,byId,SURE,show(h){go('buy');hits=h;showHits()}};
+
+/* ---------- joining and signing in ---------- */
+function joinScreen(msg,owner){
+  document.body.classList.add('out');say(msg||'',!!msg);const pre=(location.hash.match(/^#join=([A-Za-z0-9]{6,12})$/)||[])[1]||'';
+  $('#view').innerHTML=`<form id="join"><img src="icons/192.png?v=855dfecaf9" width="96" height="96" alt="">${owner?`<h2>Sign in</h2><label for="em">Email</label><input id="em" type="email" autocomplete="username" required><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required><button class="pri">Sign in</button><p><button type="button" class="link" id="swap">I have an access code</button></p>`
+    :`<h2>Join the team</h2><p class="note">Scan cards, see what we're buying, and log what you pick up.</p><label for="code">Access code</label><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" value="${esc(pre)}" required><label for="nm">Your name</label><input id="nm" autocomplete="name" maxlength="40" required><button class="pri">Join</button><p><button type="button" class="link" id="swap">Admin sign in</button></p>`}</form>`;
+  $('#swap').onclick=()=>joinScreen('',!owner);
+  $('#join').onsubmit=async e=>{e.preventDefault();const b=$('#join .pri'),t=b.textContent;b.disabled=true;b.textContent='One moment…';say('');
+    try{
+      if(owner)keep(await http('/auth/v1/token?grant_type=password',{email:$('#em').value.trim(),password:$('#pw').value}));
+      else{let ok=false;if(session)try{await token();ok=true}catch(x){if(x.code!=='signed_out')throw x}
+        if(!ok)keep(await http('/auth/v1/signup',{data:{}}));
+        await rpc('join_team',{p_code:$('#code').value,p_name:$('#nm').value})}
+      const s=await rpc('sync');if(!s.me)throw new Fail('no_team');live=true;take(s);if(location.hash)history.replaceState(null,'',location.pathname);await carry();view='buy';draw();if(!store.get('intro'))intro();
+    }catch(x){b.disabled=false;b.textContent=t;say({bad_code:'That code does not work. Check it, or ask for a new one.',bad_name:'Enter your name.',invalid_credentials:'Wrong email or password.',already_joined:'This phone no longer has access. Ask the person who invited you.',no_team:'This account is not on the team yet.'}[x.code]||why(x),true)}};
+}
+// Buys logged before accounts existed lived only on this phone. Bring the open ones along once.
+async function carry(){
+  const K='buylist:',ks=Object.keys(localStorage),sent=new Set(ks.filter(k=>k.startsWith(K+'subs/')).flatMap(k=>store.get(k)?.ids||[])),
+    old=ks.filter(k=>k.startsWith(K+'buys/')).map(k=>[k.slice(K.length+5),store.get(k)]).filter(([i,b])=>b&&!sent.has(i)&&byId.has(b.pid));
+  if(store.get('carried')||!old.length)return;
+  Q.push(...old.map(([i,b])=>({id:('old-'+i).toLowerCase().slice(0,40),pid:b.pid,v:b.v||'',qty:b.qty,at:b.at})));store.set('queue',Q);store.set('carried',1);await sync();say(`Brought over ${old.length} earlier ${old.length===1?'buy':'buys'} from this phone.`);
+}
+function intro(){
+  const d=$('#intro'),app=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+  d.innerHTML=`<img src="icons/192.png?v=855dfecaf9" width="72" height="72" alt="" style="border-radius:16px"><h3 style="font-size:32px;margin:10px 0 4px">Know what to buy at any table</h3>
+  <ol class="how"><li><b>Scan a card</b>Point your camera at it, or search by name.</li><li><b>Check the answer</b>See if it's wanted, the market price and how many are left.</li><li><b>Add it to your list</b>Cards at $15 and up are first come, first served. Adding one locks it in for you.</li></ol>
+  <p class="note" style="margin:0">Prices follow the market and can change.${app?'':' For one-tap access, use your browser’s Share or menu button and choose Add to Home Screen.'}</p><div class="acts"><button class="pri" id="inx">Get started</button></div>`;
+  d.onclick=e=>{if(e.target===d||e.target.id==='inx'){d.close();store.set('intro',1)}};d.showModal();
+}
+
+/* ---------- events ---------- */
+const hide=on=>{document.body.classList.toggle('scalp',on);$('#sc').setAttribute('aria-checked',on);store.set('hidepay',on)};hide(store.get('hidepay',false));
+$('#sc').onclick=()=>hide(!document.body.classList.contains('scalp'));$('#help').onclick=intro;
+for(const t of['gesturestart','gesturechange'])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
+function go(v){hits=null;view=v;who=null;if(v!=='buy')$('#q').value='';say('');draw();scrollTo(0,0);if(v==='team')refresh()}
+for(const v of['buy','mine','past','team'])$('#nav-'+v).onclick=()=>go(v);
+$('#q').oninput=()=>{hits=null;view='buy';say('');draw()};
+$('#photo').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)scan(f)};
+$('#bar').onclick=e=>{if(e.target.dataset.go)go(e.target.dataset.go)};
+$('#view').addEventListener('change',e=>{if(e.target.id==='setF'){setF=e.target.value;e.target.blur();draw()}});
+const sure=(b,t)=>{if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent=t;return false};
+const copy=async(rows,msg)=>{await navigator.clipboard.writeText(rows.map(r=>r.map(x=>{x=String(x??'').replace(/[\t\r\n]+/g,' ');return /^[=+@-]/.test(x)?"'"+x:x}).join('\t')).join('\n'));say(msg);scrollTo(0,0)};
+const send=async text=>{if(navigator.share){try{return await navigator.share({text})}catch(x){if(x?.name==='AbortError')return}}await navigator.clipboard.writeText(text);say('Copied. Paste it into a message.');scrollTo(0,0)};
+const num=(s,lo,hi)=>{const n=parseFloat($(s).value);return isFinite(n)?Math.min(hi,Math.max(lo,n)):null};
+$('#view').addEventListener('click',async e=>{
+  const c=e.target.closest('[data-c]');if(c)return openCard(byId.get(+c.dataset.c));
+  const b=e.target.closest('button');if(!b||b.closest('#join'))return;const d=b.dataset;
+  try{
+    if(d.seg){seg=d.seg;setF='';return draw()}
+    if(d.set){setF=d.set;draw();return scrollTo(0,0)}
+    if(d.del){if(!sure(b,'Tap again'))return;b.disabled=true;if(Q.some(x=>x.id===d.del)){Q=Q.filter(x=>x.id!==d.del);store.set('queue',Q)}else await rpc('remove_buy',{p_id:d.del});b.blur();return void await refresh()}
+    if(b.id==='share'){const L=now();return void await send(group(L).map(x=>{const[n,no,g]=nm(x);return `${x.qty}x ${n} ${no} (${g}) ${usd(x.m)}`}).join('\n')+`\n\n${sum(L,qty)} cards, ${usd(sum(L,val))} market`)}
+    if(b.id==='copy')return void await copy([['Qty','Card','Number','Set','Version','Market each'],...group(now()).map(x=>[x.qty,...nm(x),x.v,x.m??''])],'Copied. Paste it into a spreadsheet.');
+    if(b.id==='out'){if(Q.length)return say('Some buys are still waiting for signal. Sync before signing out.',true);if(!sure(b,'Tap again to sign out'))return;session=null;S=null;T=null;store.del('session');store.del('team');return joinScreen('',true)}
+    if(!admin())return;
+    if(d.who){who=d.who;draw();return scrollTo(0,0)}
+    if(b.id==='back'){who=null;draw();return scrollTo(0,0)}
+    if(b.id==='mk'){b.disabled=true;const l=$('#cl').value,r=await rpc('admin_create_code',{p_label:l,p_rate:num('#cr',0,100)});b.blur();await refresh();return say(`Invite ready${l?' for '+l:''}. Tap Send next to ${r.code.slice(0,4)} ${r.code.slice(4)}.`)}
+    if(d.inv)return void await send(`Join my card buying team: ${location.origin+location.pathname}#join=${d.inv}\nAccess code: ${d.inv}`);
+    if(d.kill){if(!sure(b,'Sure?'))return;await rpc('admin_set_code',{p_id:+d.kill,p_active:false});b.blur();return void await refresh()}
+    if(b.id==='lim'){b.disabled=true;const l=$('#ll').value.trim();await rpc('admin_set_settings',{p_tiers:[0,1,2].map(i=>[i?num('#ta'+i,1,1e6):0,num('#tp'+i,0,100)]).filter(x=>x[0]!=null&&x[1]!=null),p_shiny:num('#ts',0,100)??75,p_trainer:num('#lt',0,999)??3,p_high:num('#lh',0,999)??10,p_low:l===''?null:num('#ll',0,9999)});b.blur();await refresh();return say('Saved for everyone.')}
+    if(d.st){const from=d.st==='received'?'bought':'received',ids=T.buys.filter(x=>x.member===who&&x.status===from).map(x=>x.id);if(!sure(b,`Tap again: ${d.st} ${ids.length} ${ids.length===1?'buy':'buys'}`))return;b.disabled=true;await rpc('admin_set_status',{p_ids:ids,p_status:d.st});b.blur();return void await refresh()}
+    if(b.id==='ps'||b.id==='pa'){const m=T.members.find(x=>x.id===who);let on=m.active;if(b.id==='pa'){if(!sure(b,m.active?'Tap again to remove':'Tap again'))return;on=!on}b.disabled=true;await rpc('admin_set_member',{p_id:who,p_name:$('#pn').value,p_rate:num('#pr',0,100),p_active:on});b.blur();await refresh();return say('Saved.')}
+    if(b.id==='tcopy'){const n=new Map(T.members.map(m=>[m.id,m.name]));return void await copy([['Person','Qty','Card','Number','Set','Version','Market each','Their pay','Status'],...T.buys.filter(x=>x.round===S.round.id).map(x=>[n.get(x.member),x.qty,...nm(x),x.v,x.m??'',owed(x).toFixed(2),ST[x.status]])],'Team sheet copied. Paste it into a spreadsheet.')}
+    if(b.id==='nr'){if(!sure(b,'Tap again to start over'))return;b.disabled=true;await rpc('admin_new_round',{p_name:''});b.blur();await refresh();return say('New round started. All counts are back to zero.')}
+  }catch(x){b.disabled=false;say(x instanceof Fail?why(x):'That did not work. Try again.',true);scrollTo(0,0)}
+});
+
+/* ---------- start ---------- */
+(async()=>{
+  try{
+    const[a,b]=await Promise.all(['cards.json','catalog.json'].map(f=>fetch(f).then(r=>{if(!r.ok)throw r.status;return r.json()})));
+    for(const[p,n,no,g,r,k,v]of b.rows){const c={p,n,no,g:b.sets[g][0],old:b.sets[g][1],r:b.rar[r],k,v};c.q=(n+' '+no+' '+c.g).toLowerCase();byId.set(p,c)}
+    for(const x of a.cards){const c=byId.get(x.p);if(c)Object.assign(c,x,{pic:true})}D=a;
+  }catch{return say('The card list did not load. Reload the page.',true)}
+  say('');
+  if(S?.me){take(S);draw();await refresh()}
+  else if(session){try{const s=await rpc('sync');if(s.me){live=true;take(s);draw()}else joinScreen()}catch{joinScreen()}}
+  else joinScreen();
+  setInterval(()=>{if(!document.hidden&&me())refresh()},20000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me())refresh()});addEventListener('online',()=>me()&&refresh());
+})();
+}
