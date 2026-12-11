@@ -255,8 +255,7 @@ const RULES=[['NM only','Every card must be near mint.'],
   ['Loyalty counts','I\'m looking for steady volume from people who stick with it, not just leftovers you couldn\'t sell elsewhere.']];
 const rulesHtml=()=>`<ul class="house">${RULES.filter((_,i)=>!(i===2&&!admin()&&me()?.rate!=null)).map(([h,t])=>`<li><b>${esc(h)}</b>${esc(t)}</li>`).join('')}</ul>`;
 const spaced=c=>c.slice(0,4)+' '+c.slice(4),home=()=>location.origin+location.pathname;
-// The message you send. Real percentages go only to someone getting a code, never in the link-only version. A fixed rate person gets no line about rates going up.
-const payRule=code=>{const T=tiers(),z=T[T.length-1];return!code?['Bigger lists pay more']:[`Pay is ${T.length<2?'':'up to '}${z[1]}% of market. Volume matters`,'Some cards have set rates, listed in the app']};
+// The message you send. No percentages here or on the welcome page: people see the rates in the app. A fixed rate person gets no line about bigger lists.
 const invite=(code,fixed)=>`You're invited to buy cards with my team!
 
 1. Open this link on your phone
@@ -270,7 +269,7 @@ Android (Chrome): 3 dots > Add to Home screen
 ${code?`Your code: ${spaced(code)} (works once)`:'I\'ll send you a code to get in'}
 
 Rules
-${['NM cards only','Unsleeved, in an empty ETB or white row box','Drop them off, or I pick them up',...(fixed?[]:payRule(code)),'Loyalty is valued'].map(x=>'• '+x).join('\n')}`;
+${['NM cards only','Unsleeved, in an empty ETB or white row box','Drop them off, or I pick them up',...(fixed?[]:['Volume matters, bigger lists pay more']),'All rates are listed in the app','Loyalty is valued'].map(x=>'• '+x).join('\n')}`;
 // Small pictures of the buttons to look for.
 const ICON={share:'<path d="M12 15V3m0 0L8 7m4-4 4 4M7 10H5v11h14V10h-2"/>',add:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8m-4-4h8"/>',dots:'<path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="4"/>'};
 const icon=k=>k?`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`:'';
