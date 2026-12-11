@@ -173,7 +173,7 @@ function drawMine(V){
   const L=now();
   V.innerHTML=`<h2 style="margin-top:0">My list</h2>`+(L.length?`<dl><dt>Cards</dt><dd>${sum(L,qty)}</dd><dt>Market value</dt><dd>${usd(sum(L,val))}</dd><dt class="mine">You get</dt><dd class="good mine">${usd(sum(L,owed))}</dd></dl>${payLine(sum(L,val))}${Q.length?`<p class="warn"><b>${Q.length} waiting for signal.</b> They're saved on this phone.</p>`:''}<div class="acts"><button class="pri" id="share">Share list</button><button id="copy">Copy for spreadsheet</button></div>${lineRows(L,1)}
   <h2>Recent buys</h2><ul class="lines">${L.sort((a,b)=>b.at-a.at).slice(0,100).map(b=>`<li><span>${b.qty} × ${esc(nm(b)[0])}<span class="sub">${new Date(b.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}${b.wait?' · waiting for signal':''}${b.over?' · <b class="bad">over the limit</b>':''}</span></span>${b.status==='bought'?`<button data-del="${esc(b.id)}">Remove</button>`:`<span class="tag good" style="justify-self:end">${ST[b.status]}</span>`}</li>`).join('')}</ul>`:'<p class="note">Nothing here yet. Scan or tap a card, choose how many, and it shows up here.</p>')+
-  `<h2>Account</h2><p class="note">Signed in as ${esc(me().name)}. TCGplayer market prices from ${esc(D.asOf)}. <span id="off"><span>${window.offlineNote?.()||''}</span></span></p>${admin()?'<button id="out">Sign out</button>':''}`;
+  `<h2>Account</h2><p class="note">Signed in as ${esc(me().name)}. TCGplayer market prices from ${esc(D.asOf)}. <span id="off"><span>${window.offlineNote?.()||''}</span></span></p>${admin()?'<button id="out">Sign out</button>':''}${alertsBox()}`;
 }
 function drawPast(V){
   const L=mine().filter(b=>b.round!==S.round?.id),by=[...new Set(L.map(b=>b.round))].sort((a,b)=>b-a);
@@ -324,7 +324,42 @@ function intro(){
   d.innerHTML=`<img src="icons/192.png?v=855dfecaf9" width="72" height="72" alt="" style="border-radius:16px"><h3 style="font-size:32px;margin:10px 0 4px">Know what to buy at any table</h3>
   <ol class="how"><li><b>Scan a card</b>Line it up in the frame and tap the screen, or search by name.</li><li><b>Check the answer</b>See if it's wanted, the market price and how many are left.</li><li><b>Add it to your list</b>Every card is first come, first served. Adding one locks it in for you.</li></ol><h3 class="ih">The rules</h3>${rulesHtml()}
   <p class="note" style="margin:0">Prices follow the market and can change.${app?'':' For one-tap access, use your browser’s Share or menu button and choose Add to Home Screen.'}</p><div class="acts"><button class="pri" id="inx">Get started</button></div>`;
-  d.onclick=e=>{if(e.target===d||e.target.id==='inx'){d.close();store.set('intro',1)}};d.showModal();d.scrollTop=0;
+  d.onclick=e=>{if(e.target===d||e.target.id==='inx'){d.close();store.set('intro',1);setTimeout(askAlerts,400)}};d.showModal();d.scrollTop=0;
+}
+
+/* ---------- phone notifications: only when a card gets filled ---------- */
+const canAlert=()=>'serviceWorker'in navigator&&'PushManager'in window&&'Notification'in window;
+const worker=()=>Promise.race([navigator.serviceWorker.ready,new Promise((_,no)=>setTimeout(()=>no(new Fail('no_worker')),8000))]);
+const keyBytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0)),sameKey=(a,b)=>!!a&&b64u(a)===b,b64u=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+async function register(){
+  const reg=await worker(),{key}=await rpc('alerts_key');if(!key)throw new Fail('no_key');
+  let s=await reg.pushManager.getSubscription();if(s&&!sameKey(s.options?.applicationServerKey,key)){await s.unsubscribe();s=null}
+  s??=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:keyBytes(key)});const j=s.toJSON();
+  await rpc('alerts_on',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth});store.set('alerts',{e:j.endpoint,at:Date.now()});
+}
+// The phone only lets us ask straight after a tap, so asking always comes first.
+async function alertsOn(){
+  const p=await Notification.requestPermission();store.set('askalerts',1);
+  if(p!=='granted')return say(p==='denied'?'Notifications are blocked for Buylist. You can allow them in your phone settings.':'Notifications are still off.',true);
+  try{await register();say('Card alerts are on.')}catch{say('Card alerts could not be turned on. Check your signal and try again.',true)}
+}
+async function alertsOff(){
+  const on=store.get('alerts');store.del('alerts');
+  try{const s=await(await worker()).pushManager.getSubscription();if(s)await s.unsubscribe()}catch{}
+  if(on?.e)try{await rpc('alerts_off',{p_endpoint:on.e})}catch{}
+}
+// Phones change the address now and then. Check it when the app opens, at most once a day unless it changed.
+async function keepAlerts(){
+  const on=store.get('alerts');if(!on||!me()||!canAlert()||Notification.permission!=='granted')return;
+  try{const s=await(await worker()).pushManager.getSubscription();if(!s||s.endpoint!==on.e||Date.now()-on.at>864e5)await register()}catch{}
+}
+const alertsBox=()=>{const on=canAlert()&&store.get('alerts')&&Notification.permission==='granted';
+  return `<h2>Card alerts</h2><p class="note">A notification when the team fills a card. Nothing else.</p>${canAlert()?`<button id="${on?'alOff':'alOn'}">${on?'Turn off':'Turn on'}</button>`:`<p class="note">${/iPhone|iPad/.test(navigator.userAgent)&&!installed()?'Add Buylist to your home screen to get these.':'This browser can\'t show notifications.'}</p>`}`};
+// Asked once, after joining.
+function askAlerts(){
+  if(!me()||!live||!canAlert()||Notification.permission!=='default'||store.get('askalerts')||!store.get('intro')||document.querySelector('dialog[open]'))return;
+  const d=$('#intro');d.innerHTML=`<h3 style="font-size:30px">Know when a card is filled</h3><p class="note" style="margin:8px 0 0">Get a notification when the team hits the limit on a card, so you don't buy extras. That's the only one you'll get.</p><div class="acts"><button id="anN">Not now</button><button class="pri" id="anY">Turn on alerts</button></div>`;
+  d.onclick=e=>{const i=e.target.id;if(i==='anY'){alertsOn();d.close()}else if(i==='anN'||e.target===d){store.set('askalerts',1);d.close()}};d.showModal();
 }
 
 /* ---------- events ---------- */
@@ -355,7 +390,9 @@ $('#view').addEventListener('click',async e=>{
     if(d.del){if(!sure(b,'Tap again'))return;b.disabled=true;if(Q.some(x=>x.id===d.del)){Q=Q.filter(x=>x.id!==d.del);store.set('queue',Q)}else await rpc('remove_buy',{p_id:d.del});b.blur();return void await refresh()}
     if(b.id==='share'){const L=now();return void await send(group(L).map(x=>{const[n,no,g]=nm(x);return `${x.qty}x ${n} ${no} (${g}) ${usd(x.m)}`}).join('\n')+`\n\n${sum(L,qty)} cards, ${usd(sum(L,val))} market`)}
     if(b.id==='copy')return void await copy([['Qty','Card','Number','Set','Version','Market each'],...group(now()).map(x=>[x.qty,...nm(x),x.v,x.m??''])],'Copied. Paste it into a spreadsheet.');
-    if(b.id==='out'){if(Q.length)return say('Some buys are still waiting for signal. Sync before signing out.',true);if(!sure(b,'Tap again to sign out'))return;session=null;S=null;T=null;store.del('session');store.del('team');return joinScreen('',true)}
+    if(b.id==='alOn')return void await alertsOn().then(()=>{b.blur();if(view==='mine')draw()});
+    if(b.id==='alOff'){b.disabled=true;await alertsOff();b.blur();draw();return say('Card alerts are off.')}
+    if(b.id==='out'){if(Q.length)return say('Some buys are still waiting for signal. Sync before signing out.',true);if(!sure(b,'Tap again to sign out'))return;if(store.get('alerts'))await alertsOff();session=null;S=null;T=null;store.del('session');store.del('team');return joinScreen('',true)}
     if(!admin())return;
     if(d.who){who=d.who;draw();return scrollTo(0,0)}
     if(b.id==='back'){who=null;draw();return scrollTo(0,0)}
@@ -384,7 +421,7 @@ const loaded=()=>{const s=$('#splash');if(!s||s.dataset.going)return;s.dataset.g
     for(const x of a.cards){const c=byId.get(x.p);if(c)Object.assign(c,x,{pic:true})}D=a;
   }catch{loaded();return say('The card list did not load. Reload the page.',true)}
   say('');const enter=()=>installed()?joinScreen():welcome();
-  if(S?.me){take(S);draw();loaded();await refresh()}
+  if(S?.me){take(S);draw();loaded();await refresh();keepAlerts();setTimeout(askAlerts,1200)}
   else if(session){try{const s=await rpc('sync');if(s.me){live=true;take(s);draw()}else enter()}catch{enter()}}
   else enter();
   loaded();
