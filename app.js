@@ -142,9 +142,9 @@ function payLine(t){if(admin())return'';if(me().rate!=null)return`<p class="note
 function drawRates(V){
   const t=sum(now(),val),fixed=!admin()&&me().rate!=null,T_=tiers(),at=admin()||fixed?null:T_.filter(x=>x[0]<=t).pop(),
     li=(a,p,on)=>`<li${on?' class="on"':''}><span>${a}${on?'<span class="sub">Your list is here</span>':''}</span><span class="num">${p}%</span></li>`;
-  V.innerHTML=`<div class="mine"><h2 style="margin-top:0">${admin()?'Team rates':'Your rates'}</h2><p class="note">Percent of market price.</p>
+  V.innerHTML=`<div class="mine"><h2 style="margin-top:0">${admin()?'Team rates':'Your rates'}${fixed?'':` <span class="aside">(up to ${Math.max(...T_.map(x=>x[1]))}%)</span>`}</h2><p class="note">Percent of market price.</p>
   <ul class="rates">${fixed?li('Your list',me().rate):T_.map((x,i)=>li(x[0]?`List of ${bucks(x[0])} or more`:T_[1]?`List under ${bucks(T_[1][0])}`:'Any list',x[1],x===at)).join('')}</ul>
-  <h2>Set rates</h2><p class="note">Always the same, whatever the size of the list.</p>
+  <h2>Set rates <span class="aside">(random, low demand, but will take at lower %s)</span></h2><p class="note">Always the same, whatever the size of the list.</p>
   <ul class="rates">${li('Baby shinies, $1 to $10',R().shiny??75)}${li("Half art ex's",R().half??70)}${li('Trainers up to $10, except 30th Celebration',R().trainer_pay??80)}</ul></div>`;
 }
 function drawMine(V){
