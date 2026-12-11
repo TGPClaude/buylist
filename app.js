@@ -27,7 +27,7 @@ const rpc=async(f,b={})=>http('/rest/v1/rpc/'+f,b,await token());
 
 /* ---------- state: last known copy, plus buys waiting for signal ---------- */
 let D=null,byId=new Map(),S=store.get('team',null),Q=store.get('queue',[]),T=null,ov=new Map();
-let view='buy',seg=null,setF='',hits=null,who=null,live=false;
+let view='buy',seg=null,setF='',hits=null,who=null,live=null;       // live: null until the first try, then whether the last one got through
 const me=()=>S?.me,admin=()=>me()?.role==='admin';
 function take(s){S=s;ov=new Map((s.changes||[]).map(o=>[o.pid,o]));store.set('team',s);const m=me();
   document.body.classList.toggle('out',!m);document.body.classList.toggle('admin',admin());document.body.classList.toggle('own',!!m);$('#scT').textContent=admin()?'Scalper mode':'Hide pay'}
@@ -115,39 +115,43 @@ function find(q){const w=q.toLowerCase().split(/\s+/).filter(Boolean),o=[];if(!w
 let TOTAL=0;
 function draw(){
   if(!D||!me())return;TOTAL=sum(now(),val);seg??=admin()?'high':'low';
-  for(const v of['buy','mine','past','team']){const b=$('#nav-'+v);view===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}
+  for(const v of['buy','mine','rates','past','team']){const b=$('#nav-'+v);view===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}
   const V=$('#view'),q=$('#q').value.trim();
   if(view==='buy'&&q){const r=find(q);V.innerHTML=r.length?r.map(row).join(''):'<p class="note">No card found. Try just the name, or just the number, such as 116/086.</p>'}
-  else({buy:drawBuy,mine:drawMine,past:drawPast,team:drawTeam})[view](V);
+  else({buy:drawBuy,mine:drawMine,rates:drawRates,past:drawPast,team:drawTeam})[view](V);
   drawBar();
 }
-const upTo=n=>n==null?'no limit':'up to '+n;
-const limitText=()=>`Cards up to $10: ${R().mid==null?'no limit':`up to ${R().mid} each`}, except 30th Celebration. Other cards under $${R().line}: ${upTo(R().low)}${R().low==null?'':' each'}, trainers ${upTo(R().trainer)}.`;
 function drawBuy(V){
   const L=R().line,isLow=seg==='low',pool=[...byId.values()].filter(isLow?low:c=>high(c)&&listed(c)),
     of=c=>isLow?setName(c.g):c.s||setName(c.g),names=[...new Set(pool.map(of))],order=isLow?null:D.sections.map(s=>s.n);
   order?names.sort((a,b)=>(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99)):names.sort((a,b)=>newest(b,pool)-newest(a,pool));
   if(setF&&!names.includes(setF))setF='';
-  const show=setF?[setF]:names,lim=isLow&&!setF?4:999,tr=R().trainer;
+  const show=setF?[setF]:names,lim=isLow&&!setF?4:999;
   V.innerHTML=`<div class="seg" role="group" aria-label="Price"><button data-seg="low" aria-pressed="${isLow}">Under $${L}</button><button data-seg="high" aria-pressed="${!isLow}">$${L} and up</button></div>
-  <p class="lead">${isLow?`Illustration rares, full arts and baby shinies. NM cards only. First come, first served. ${limitText()} The count is shared with the whole team.`:'NM cards only. First come, first served. The count is shared with the whole team.'}</p>
-  <p class="sub" style="margin:10px 0 12px">TCGplayer market prices, ${esc(D.asOf)}${live?'':'. <b class="warn">No signal, counts may be out of date</b>'}</p>
+  ${live===false?'<p class="warn" style="margin:0 0 12px"><b>No signal. Counts may be out of date.</b></p>':''}
   <div class="filters"><select id="setF" aria-label="Set"><option value="">All sets</option>${names.map(n=>`<option ${n===setF?'selected':''}>${esc(n)}</option>`).join('')}</select></div>`+
   show.map(n=>{const a=pool.filter(c=>of(c)===n).sort((x,y)=>(mkt(y)??0)-(mkt(x)??0)),s=D.sections.find(s=>s.n===n);return `<h2>${esc(n)}</h2>${s?.note&&!isLow?`<p class="note">${esc(s.note)}</p>`:''}<div class="grid">${a.slice(0,lim).map(tile).join('')}</div>${a.length>lim?`<button class="more" data-set="${esc(n)}">All ${a.length} from ${esc(n)}</button>`:''}`}).join('');
 }
 const age=new Map();const newest=(n,pool)=>{if(!age.has(n))age.set(n,Math.max(...pool.filter(c=>setName(c.g)===n).map(c=>c.p)));return age.get(n)};
 const ST={bought:'To hand in',received:'Received',paid:'Paid'};
 const lineRows=(L,pay)=>`<ul class="lines">${group(L).map(b=>{const[n,no,g]=nm(b);return `<li><span><b>${b.qty} × ${esc(n)}</b><span class="sub">${esc(no)} · ${esc(g)}</span></span><span style="text-align:right"><b>${usd(b.m)}</b>${pay?`<span class="sub mine">you get ${usd(owed(b))}</span>`:''}</span></li>`}).join('')}</ul>`;
-const own=()=>`Set rates: ${R().shiny??75}% for baby shinies, ${R().half??70}% for half art ex's, ${R().trainer_pay??80}% for trainers up to $10`;
 const bucks=n=>'$'+(+n).toLocaleString('en-US');
-const payText=()=>tiers().map(([a,p])=>a?`${p}% from ${bucks(a)}`:`${p}%`).join(', ')+`. ${own()}`;
-function payLine(t){if(admin())return'';if(me().rate!=null)return`<p class="note mine">Your rate is ${me().rate}% of market. ${own()}.</p>`;
-  const n=tiers().find(x=>x[0]>t);return`<p class="note mine">Your list pays ${tier(t)}% of market. ${own()}.${n?` <b class="good">${usd(n[0]-t)} more takes the list to ${n[1]}%.</b>`:''}</p>`}
+function payLine(t){if(admin())return'';if(me().rate!=null)return`<p class="note mine">Your rate is ${me().rate}% of market.</p>`;
+  const n=tiers().find(x=>x[0]>t);return`<p class="note mine">Your list pays ${tier(t)}% of market.${n?` <b class="good">${usd(n[0]-t)} more takes the list to ${n[1]}%.</b>`:''}</p>`}
+// The admin sees what the team gets paid here, never their own rate.
+function drawRates(V){
+  const t=sum(now(),val),fixed=!admin()&&me().rate!=null,T_=tiers(),at=admin()||fixed?null:T_.filter(x=>x[0]<=t).pop(),
+    li=(a,p,on)=>`<li${on?' class="on"':''}><span>${a}${on?'<span class="sub">Your list is here</span>':''}</span><span class="num">${p}%</span></li>`;
+  V.innerHTML=`<div class="mine"><h2 style="margin-top:0">${admin()?'Team rates':'Your rates'}</h2><p class="note">Percent of market price.</p>
+  <ul class="rates">${fixed?li('Your list',me().rate):T_.map((x,i)=>li(x[0]?`List of ${bucks(x[0])} or more`:T_[1]?`List under ${bucks(T_[1][0])}`:'Any list',x[1],x===at)).join('')}</ul>
+  <h2>Set rates</h2><p class="note">Always the same, whatever the size of the list.</p>
+  <ul class="rates">${li('Baby shinies, $1 to $10',R().shiny??75)}${li("Half art ex's",R().half??70)}${li('Trainers up to $10, except 30th Celebration',R().trainer_pay??80)}</ul></div>`;
+}
 function drawMine(V){
   const L=now();
   V.innerHTML=`<h2 style="margin-top:0">My list</h2>`+(L.length?`<dl><dt>Cards</dt><dd>${sum(L,qty)}</dd><dt>Market value</dt><dd>${usd(sum(L,val))}</dd><dt class="mine">You get</dt><dd class="good mine">${usd(sum(L,owed))}</dd></dl>${payLine(sum(L,val))}${Q.length?`<p class="warn"><b>${Q.length} waiting for signal.</b> They're saved on this phone.</p>`:''}<div class="acts"><button class="pri" id="share">Share list</button><button id="copy">Copy for spreadsheet</button></div>${lineRows(L,1)}
   <h2>Recent buys</h2><ul class="lines">${L.sort((a,b)=>b.at-a.at).slice(0,100).map(b=>`<li><span>${b.qty} × ${esc(nm(b)[0])}<span class="sub">${new Date(b.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}${b.wait?' · waiting for signal':''}${b.over?' · <b class="bad">over the limit</b>':''}</span></span>${b.status==='bought'?`<button data-del="${esc(b.id)}">Remove</button>`:`<span class="tag good" style="justify-self:end">${ST[b.status]}</span>`}</li>`).join('')}</ul>`:'<p class="note">Nothing here yet. Scan or tap a card, choose how many, and it shows up here.</p>')+
-  `<h2>Account</h2><p class="note">Signed in as ${esc(me().name)}. <span id="off"><span>${window.offlineNote?.()||''}</span></span></p>${admin()?'<button id="out">Sign out</button>':''}`;
+  `<h2>Account</h2><p class="note">Signed in as ${esc(me().name)}. TCGplayer market prices from ${esc(D.asOf)}. <span id="off"><span>${window.offlineNote?.()||''}</span></span></p>${admin()?'<button id="out">Sign out</button>':''}`;
 }
 function drawPast(V){
   const L=mine().filter(b=>b.round!==S.round?.id),by=[...new Set(L.map(b=>b.round))].sort((a,b)=>b-a);
@@ -164,7 +168,7 @@ function drawTeam(V){
   V.innerHTML=`<h2 style="margin-top:0">${esc(S.round.name)}</h2><div class="stats"><span><span class="num">${sum(B,qty)}</span><small>cards, whole team</small></span><span><span class="num">${usd(sum(B,val))}</span><small>market value</small></span><span class="mine"><span class="num">${usd(sum(team.filter(b=>b.status!=='paid'),owed))}</span><small>you owe the team</small></span><span class="mine"><span class="num good">${usd(sum(B,b=>(b.m??0)*b.qty*(my??0)/100)-sum(team,owed))}</span><small>your cut</small></span></div>
   ${over.length?`<p class="warn" style="margin:14px 0 0"><b>Bought over the limit without signal</b></p><ul class="lines">${over.map(b=>`<li><span>${b.qty} × ${esc(nm(b)[0])}<span class="sub">${esc(nm(b)[1])} · ${esc(mem.get(b.member)?.name)}</span></span><button data-del="${esc(b.id)}">Remove</button></li>`).join('')}</ul>`:''}
   <h2>People</h2>${T.members.map(m=>{const a=B.filter(b=>b.member===m.id);return `<button class="person" data-who="${esc(m.id)}"><span><b>${esc(m.name)}</b>${m.role==='admin'?' <span class="tag">You</span>':''}${m.active?'':' <span class="tag bad">No access</span>'}<span class="sub">${sum(a,qty)} cards, ${usd(sum(a,val))} market<span class="mine"> · ${m.rate==null?'standard pay':m.rate+'%'}</span></span></span><span class="num mine" style="font-size:22px">${usd(sum(a,owed))}</span></button>`}).join('')}
-  <h2>Invite someone</h2><p class="note">Create a code for each person, then tap Send. The message has the link, their code and your rules. Each code works once.</p><div class="two"><div><label for="cl">Who is it for?</label><input id="cl" maxlength="40" autocomplete="off"></div><div><label for="cr">Own pay rate, %</label><input id="cr" inputmode="decimal" placeholder="Standard"></div></div><p class="sub" style="margin:6px 0 0">Leave the rate empty for standard pay: ${payText()}.</p><div class="acts"><button class="pri" id="mk">Create invite</button><button id="lk">Share link only</button></div>
+  <h2>Invite someone</h2><p class="note">Create a code for each person, then tap Send. The message has the link, their code and your rules. Each code works once.</p><div class="two"><div><label for="cl">Who is it for?</label><input id="cl" maxlength="40" autocomplete="off"></div><div><label for="cr">Own pay rate, %</label><input id="cr" inputmode="decimal" placeholder="Standard"></div></div><p class="sub" style="margin:6px 0 0">Leave the rate empty for standard pay.</p><div class="acts"><button class="pri" id="mk">Create invite</button><button id="lk">Share link only</button></div>
   ${codes.length?`<ul class="lines">${codes.map(c=>`<li><span><span class="codeb">${esc(c.code.slice(0,4))} ${esc(c.code.slice(4))}</span><span class="sub">${esc(c.label||'No name')} · ${c.rate==null?'standard pay':c.rate+'%'}</span></span><span class="two"><button data-inv="${esc(c.code)}">Send</button><button data-kill="${c.id}">Cancel</button></span></li>`).join('')}</ul>`:''}
   <h2>Limits</h2><p class="note">How many of each card the whole team can buy. Leave either of the first two empty for no limit. 30th Celebration cards under $10 use the $10 to $${s.price_line} limits.</p><div class="two"><div><label for="lm">Up to $10</label><input id="lm" inputmode="numeric" placeholder="No limit" value="${s.cap_mid??''}"></div><div><label for="ll">$10 to $${s.price_line}</label><input id="ll" inputmode="numeric" placeholder="No limit" value="${s.cap_low??''}"></div><div><label for="lh">$${s.price_line} and up</label><input id="lh" inputmode="numeric" value="${s.cap_high}"></div><div><label for="lt">Trainers over $10</label><input id="lt" inputmode="numeric" value="${s.cap_trainer}"></div></div><h2>Standard pay</h2><p class="note">Based on the market value someone brings in during a round. The rate covers their whole list.</p>${[0,1,2].map(i=>{const t=tiers()[i];return `<div class="two"><div><label for="ta${i}">From, $</label><input id="ta${i}" inputmode="decimal" ${i?'':'disabled'} value="${t?t[0]:''}"></div><div><label for="tp${i}">Pay, %</label><input id="tp${i}" inputmode="decimal" value="${t?t[1]:''}"></div></div>`}).join('')}<div class="two"><div><label for="ts">Baby shinies, %</label><input id="ts" inputmode="decimal" value="${s.shiny_rate}"></div><div><label for="th">Half art ex's, %</label><input id="th" inputmode="decimal" value="${s.half_rate}"></div><div><label for="tt">Trainers up to $10, %</label><input id="tt" inputmode="decimal" value="${s.trainer_rate}"></div></div><div class="acts"><button class="pri" id="lim">Save</button></div>
   <h2>Finish this round</h2><p class="note">Starts everyone's counts from zero. Everything so far is kept in History.</p><div class="acts"><button id="tcopy">Copy team sheet</button><button id="nr">Start a new round</button></div>`;
@@ -280,17 +284,17 @@ async function carry(){
 function intro(){
   const d=$('#intro'),app=installed();
   d.innerHTML=`<img src="icons/192.png?v=855dfecaf9" width="72" height="72" alt="" style="border-radius:16px"><h3 style="font-size:32px;margin:10px 0 4px">Know what to buy at any table</h3>
-  <ol class="how"><li><b>Scan a card</b>Line it up in the frame and tap the screen, or search by name.</li><li><b>Check the answer</b>See if it's wanted, the market price and how many are left.</li><li><b>Add it to your list</b>Every card is first come, first served. Adding one locks it in for you.</li></ol><h3 class="ih">The rules</h3>${rulesHtml()}${me()&&!admin()?`<p class="note mine">${me().rate!=null?`Your rate is ${me().rate}% of market`:`Pay is ${tiers().map(([x,p])=>x?`${p}% from ${bucks(x)}`:`${p}% of market`).join(', ')}, based on your whole list`}. ${own()}.</p>`:''}
+  <ol class="how"><li><b>Scan a card</b>Line it up in the frame and tap the screen, or search by name.</li><li><b>Check the answer</b>See if it's wanted, the market price and how many are left.</li><li><b>Add it to your list</b>Every card is first come, first served. Adding one locks it in for you.</li></ol><h3 class="ih">The rules</h3>${rulesHtml()}
   <p class="note" style="margin:0">Prices follow the market and can change.${app?'':' For one-tap access, use your browser’s Share or menu button and choose Add to Home Screen.'}</p><div class="acts"><button class="pri" id="inx">Get started</button></div>`;
   d.onclick=e=>{if(e.target===d||e.target.id==='inx'){d.close();store.set('intro',1)}};d.showModal();d.scrollTop=0;
 }
 
 /* ---------- events ---------- */
 const hide=on=>{document.body.classList.toggle('scalp',on);$('#sc').setAttribute('aria-checked',on);store.set('hidepay',on)};hide(store.get('hidepay',false));
-$('#sc').onclick=()=>hide(!document.body.classList.contains('scalp'));$('#help').onclick=intro;
+$('#sc').onclick=()=>{hide(!document.body.classList.contains('scalp'));if(view==='rates')go('buy')};$('#help').onclick=intro;
 for(const t of['gesturestart','gesturechange'])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
 function go(v){hits=null;view=v;who=null;if(v!=='buy')$('#q').value='';say('');draw();scrollTo(0,0);if(v==='team')refresh()}
-for(const v of['buy','mine','past','team'])$('#nav-'+v).onclick=()=>go(v);
+for(const v of['buy','mine','rates','past','team'])$('#nav-'+v).onclick=()=>go(v);
 $('#q').oninput=()=>{hits=null;view='buy';say('');draw()};
 $('#photo').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)scan(f)};
 $('#bar').onclick=e=>{if(e.target.dataset.go)go(e.target.dataset.go)};
