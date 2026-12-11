@@ -121,6 +121,8 @@ function draw(){
   else({buy:drawBuy,mine:drawMine,rates:drawRates,past:drawPast,team:drawTeam})[view](V);
   drawBar();
 }
+// Opening a set remembers the spot in the full list, so going back lands in the same place.
+let spot=0;const openSet=n=>{if(!setF)spot=scrollY;setF=n;draw();scrollTo(0,n?0:spot)};
 function drawBuy(V){
   const L=R().line,isLow=seg==='low',pool=[...byId.values()].filter(isLow?low:c=>high(c)&&listed(c)),
     of=c=>isLow?setName(c.g):c.s||setName(c.g),names=[...new Set(pool.map(of))],order=isLow?null:D.sections.map(s=>s.n);
@@ -129,7 +131,7 @@ function drawBuy(V){
   const show=setF?[setF]:names,lim=isLow&&!setF?4:999;
   V.innerHTML=`<div class="seg" role="group" aria-label="Price"><button data-seg="low" aria-pressed="${isLow}">Under $${L}</button><button data-seg="high" aria-pressed="${!isLow}">$${L} and up</button></div>
   ${live===false?'<p class="warn" style="margin:0 0 12px"><b>No signal. Counts may be out of date.</b></p>':''}
-  <div class="filters"><select id="setF" aria-label="Set"><option value="">All sets</option>${names.map(n=>`<option ${n===setF?'selected':''}>${esc(n)}</option>`).join('')}</select></div>`+
+  <div class="filters">${setF?'<button id="allS">← All sets</button>':''}<select id="setF" aria-label="Set"><option value="">All sets</option>${names.map(n=>`<option ${n===setF?'selected':''}>${esc(n)}</option>`).join('')}</select></div>`+
   show.map(n=>{const a=pool.filter(c=>of(c)===n).sort((x,y)=>(mkt(y)??0)-(mkt(x)??0)),s=D.sections.find(s=>s.n===n);return `<h2>${esc(n)}</h2>${s?.note&&!isLow?`<p class="note">${esc(s.note)}</p>`:''}<div class="grid">${a.slice(0,lim).map(tile).join('')}</div>${a.length>lim?`<button class="more" data-set="${esc(n)}">All ${a.length} from ${esc(n)}</button>`:''}`}).join('');
 }
 const age=new Map();const newest=(n,pool)=>{if(!age.has(n))age.set(n,Math.max(...pool.filter(c=>setName(c.g)===n).map(c=>c.p)));return age.get(n)};
@@ -294,11 +296,11 @@ const hide=on=>{document.body.classList.toggle('scalp',on);$('#sc').setAttribute
 $('#sc').onclick=()=>{hide(!document.body.classList.contains('scalp'));if(view==='rates')go('buy')};$('#help').onclick=intro;
 for(const t of['gesturestart','gesturechange'])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
 function go(v){hits=null;view=v;who=null;if(v!=='buy')$('#q').value='';say('');draw();scrollTo(0,0);if(v==='team')refresh()}
-for(const v of['buy','mine','rates','past','team'])$('#nav-'+v).onclick=()=>go(v);
+for(const v of['buy','mine','rates','past','team'])$('#nav-'+v).onclick=()=>{if(v==='buy'&&view==='buy'&&!hits&&!$('#q').value)setF='';go(v)};       // tapping Buylist again closes the open set
 $('#q').oninput=()=>{hits=null;view='buy';say('');draw()};
 $('#photo').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)scan(f)};
 $('#bar').onclick=e=>{if(e.target.dataset.go)go(e.target.dataset.go)};
-$('#view').addEventListener('change',e=>{if(e.target.id==='setF'){setF=e.target.value;e.target.blur();draw()}});
+$('#view').addEventListener('change',e=>{if(e.target.id==='setF'){e.target.blur();openSet(e.target.value)}});
 const sure=(b,t)=>{if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent=t;return false};
 const copy=async(rows,msg)=>{await navigator.clipboard.writeText(rows.map(r=>r.map(x=>{x=String(x??'').replace(/[\t\r\n]+/g,' ');return /^[=+@-]/.test(x)?"'"+x:x}).join('\t')).join('\n'));say(msg);scrollTo(0,0)};
 const send=async text=>{if(navigator.share){try{return await navigator.share({text})}catch(x){if(x?.name==='AbortError')return}}await navigator.clipboard.writeText(text);say('Copied. Paste it into a message.');scrollTo(0,0)};
@@ -307,8 +309,9 @@ $('#view').addEventListener('click',async e=>{
   const c=e.target.closest('[data-c]');if(c)return openCard(byId.get(+c.dataset.c));
   const b=e.target.closest('button');if(!b||b.closest('#join'))return;const d=b.dataset;
   try{
-    if(d.seg){seg=d.seg;setF='';return draw()}
-    if(d.set){setF=d.set;draw();return scrollTo(0,0)}
+    if(d.seg){seg=d.seg;setF='';spot=0;return draw()}
+    if(d.set)return openSet(d.set);
+    if(b.id==='allS')return openSet('');
     if(d.del){if(!sure(b,'Tap again'))return;b.disabled=true;if(Q.some(x=>x.id===d.del)){Q=Q.filter(x=>x.id!==d.del);store.set('queue',Q)}else await rpc('remove_buy',{p_id:d.del});b.blur();return void await refresh()}
     if(b.id==='share'){const L=now();return void await send(group(L).map(x=>{const[n,no,g]=nm(x);return `${x.qty}x ${n} ${no} (${g}) ${usd(x.m)}`}).join('\n')+`\n\n${sum(L,qty)} cards, ${usd(sum(L,val))} market`)}
     if(b.id==='copy')return void await copy([['Qty','Card','Number','Set','Version','Market each'],...group(now()).map(x=>[x.qty,...nm(x),x.v,x.m??''])],'Copied. Paste it into a spreadsheet.');
