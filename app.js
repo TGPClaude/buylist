@@ -235,7 +235,7 @@ async function carry(){
 function intro(){
   const d=$('#intro'),app=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
   d.innerHTML=`<img src="icons/192.png?v=855dfecaf9" width="72" height="72" alt="" style="border-radius:16px"><h3 style="font-size:32px;margin:10px 0 4px">Know what to buy at any table</h3>
-  <ol class="how"><li><b>Scan a card</b>Line it up in the frame and tap Scan, or search by name.</li><li><b>Check the answer</b>See if it's wanted, the market price and how many are left.</li><li><b>Add it to your list</b>Every card is first come, first served. Adding one locks it in for you.</li></ol>
+  <ol class="how"><li><b>Scan a card</b>Line it up in the frame and tap the screen, or search by name.</li><li><b>Check the answer</b>See if it's wanted, the market price and how many are left.</li><li><b>Add it to your list</b>Every card is first come, first served. Adding one locks it in for you.</li></ol>
   <p class="note" style="margin:0">Prices follow the market and can change.${app?'':' For one-tap access, use your browser’s Share or menu button and choose Add to Home Screen.'}</p><div class="acts"><button class="pri" id="inx">Get started</button></div>`;
   d.onclick=e=>{if(e.target===d||e.target.id==='inx'){d.close();store.set('intro',1)}};d.showModal();
 }
