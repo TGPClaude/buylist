@@ -121,7 +121,7 @@ function drawBuy(V){
   if(setF&&!names.includes(setF))setF='';
   const show=setF?[setF]:names,lim=isLow&&!setF?4:999,tr=R().trainer;
   V.innerHTML=`<div class="seg" role="group" aria-label="Price"><button data-seg="low" aria-pressed="${isLow}">Under $${L}</button><button data-seg="high" aria-pressed="${!isLow}">$${L} and up</button></div>
-  <p class="lead">${isLow?`Illustration rares, full arts and baby shinies. NM cards only. ${R().low==null?'No limit':`Up to ${R().low} of each card`}, ${R().trainer} of each trainer. The count is shared with the whole team.`:'NM cards only. First come, first served. The count is shared with the whole team.'}</p>
+  <p class="lead">${isLow?`Illustration rares, full arts and baby shinies. NM cards only. First come, first served. ${R().low==null?'No limit':`Up to ${R().low} of each card`}, ${R().trainer} of each trainer. The count is shared with the whole team.`:'NM cards only. First come, first served. The count is shared with the whole team.'}</p>
   <p class="sub" style="margin:10px 0 12px">TCGplayer market prices, ${esc(D.asOf)}${live?'':'. <b class="warn">No signal, counts may be out of date</b>'}</p>
   <div class="filters"><select id="setF" aria-label="Set"><option value="">All sets</option>${names.map(n=>`<option ${n===setF?'selected':''}>${esc(n)}</option>`).join('')}</select></div>`+
   show.map(n=>{const a=pool.filter(c=>of(c)===n).sort((x,y)=>(mkt(y)??0)-(mkt(x)??0)),s=D.sections.find(s=>s.n===n);return `<h2>${esc(n)}</h2>${s?.note&&!isLow?`<p class="note">${esc(s.note)}</p>`:''}<div class="grid">${a.slice(0,lim).map(tile).join('')}</div>${a.length>lim?`<button class="more" data-set="${esc(n)}">All ${a.length} from ${esc(n)}</button>`:''}`}).join('');
@@ -181,7 +181,7 @@ function openCard(c){
   const upd=()=>{const k=cap(c),l=left(c),p=mkt(c,v),n=parseInt($('#dq').value)||0,r=rateFor(c),ok=n>=1&&n<=200&&(l==null||n<=l);
     $('#dd').innerHTML=`<dt>Market price</dt><dd>${usd(p)}</dd>${r==null?'':`<dt class="mine">You get (${r}%)</dt><dd class="good mine">${usd(p==null?null:p*r/100)}</dd>`}<dt>${k==null?'Limit':'Left for the team'}</dt><dd>${k==null?'None':`${l} of ${k}`}</dd>`;
     const w=$('#dw');w.className='verdict '+(stop||!ok?'bad':'');w.textContent=stop||(n<1||n>200?'Enter between 1 and 200.':l===0?'All taken.':!ok?`Only ${l} left.`:l==null?'':`${l-n} left after this.`);
-    const b=$('#dl');b.disabled=!ok;b.textContent=vd[0]==='bad'?'Add anyway':high(c)?'Lock it in':'Add to list'};
+    const b=$('#dl');b.disabled=!ok;b.textContent=vd[0]==='bad'?'Add anyway':'Lock it in'};
   d.oninput=e=>{stop='';if(e.target.id==='dv')v=e.target.value;if(['dv','dq'].includes(e.target.id))upd()};
   d.onclick=async e=>{
     const t=e.target;if(t===d||t.id==='dx')return d.close();
@@ -190,7 +190,7 @@ function openCard(c){
       try{await rpc('admin_set_card',{p_pid:c.p,p_listed:a===''?null:a==='1',p_cap:k===''?null:Math.max(0,parseInt(k)||0),p_note:$('#an').value});d.close();say('Saved for everyone.');await refresh()}catch(x){t.disabled=false;stop=why(x);upd()}return}
     if(t.id==='dl'){const n=parseInt($('#dq').value);t.disabled=true;t.textContent='Saving…';
       const b={id:uid(),pid:c.p,v,qty:n,at:Date.now()};
-      try{await rpc('add_buy',{p_id:b.id,p_pid:b.pid,p_variant:v,p_qty:n});S.counts[c.p]=(+S.counts[c.p]||0)+n;d.close();say(`${high(c)?'Locked in':'Added'} ${n} × ${c.n}.`);refresh()}
+      try{await rpc('add_buy',{p_id:b.id,p_pid:b.pid,p_variant:v,p_qty:n});S.counts[c.p]=(+S.counts[c.p]||0)+n;d.close();say(`Locked in ${n} × ${c.n}.`);refresh()}
       catch(x){if(x.code==='offline'){Q.push(b);store.set('queue',Q);live=false;d.close();say(`No signal. ${n} × ${c.n} is saved on this phone and will sync later.`);hits?showHits():draw();return}
         stop=why(x);await sync();upd()}}
   };
@@ -235,7 +235,7 @@ async function carry(){
 function intro(){
   const d=$('#intro'),app=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
   d.innerHTML=`<img src="icons/192.png?v=855dfecaf9" width="72" height="72" alt="" style="border-radius:16px"><h3 style="font-size:32px;margin:10px 0 4px">Know what to buy at any table</h3>
-  <ol class="how"><li><b>Scan a card</b>Point your camera at it, or search by name.</li><li><b>Check the answer</b>See if it's wanted, the market price and how many are left.</li><li><b>Add it to your list</b>Cards at $15 and up are first come, first served. Adding one locks it in for you.</li></ol>
+  <ol class="how"><li><b>Scan a card</b>Line it up in the frame and tap Scan, or search by name.</li><li><b>Check the answer</b>See if it's wanted, the market price and how many are left.</li><li><b>Add it to your list</b>Every card is first come, first served. Adding one locks it in for you.</li></ol>
   <p class="note" style="margin:0">Prices follow the market and can change.${app?'':' For one-tap access, use your browser’s Share or menu button and choose Add to Home Screen.'}</p><div class="acts"><button class="pri" id="inx">Get started</button></div>`;
   d.onclick=e=>{if(e.target===d||e.target.id==='inx'){d.close();store.set('intro',1)}};d.showModal();
 }
