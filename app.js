@@ -158,7 +158,7 @@ function drawRates(V){
   V.innerHTML=`<div class="mine"><h2 style="margin-top:0">${admin()?'Team rates':'Your rates'}${fixed?'':` <span class="aside">(up to ${Math.max(...T_.map(x=>x[1]))}%)</span>`}</h2><p class="note">Percent of market price.</p>
   <ul class="rates">${fixed?li('Your list',me().rate):T_.map((x,i)=>li(x[0]?`List of ${bucks(x[0])} or more`:T_[1]?`List under ${bucks(T_[1][0])}`:'Any list',x[1],x===at)).join('')}</ul>
   <h2>Set rates <span class="aside">(random, low demand, but will take at lower %s)</span></h2>
-  <ul class="rates">${li('Baby shinies, $1 to $10',R().shiny??75)}${li("Half art ex's",R().half??70)}${li('V, and VMAX up to $5',R().v??80)}${li('Trainers up to $10, except 30th Celebration',R().trainer_pay??80)}${li('151 (rejects etc)',r151)}</ul></div>`;
+  <ul class="rates">${li('Baby shinies, $1 to $10',R().shiny??75)}${li("Half art ex's",R().half??70)}${li('V, and VMAX up to $5',R().v??80)}${li('Trainers up to $10, except 30th Celebration',R().trainer_pay??80)}${li('151 (Poor QC)',r151)}</ul></div>`;
 }
 function drawMine(V){
   const L=now();
