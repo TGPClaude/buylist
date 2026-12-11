@@ -249,11 +249,17 @@ window.APP={loadMatcher,openCard,byId,SURE,show(h){go('buy');hits=h;showHits()}}
 const RULES=[['NM only','Every card must be near mint.'],
   ['Hand cards in unsleeved','Put them in an empty ETB or a white row box. Drop them off, or I pick them up.'],
   ['Bigger lists pay more','Your payout rate goes up as your list grows.'],
-  ['Loyalty counts','I\'m looking for steady volume, not 20 cards a week that you couldn\'t sell elsewhere.']];
+  ['Loyalty counts','I\'m looking for steady volume from people who stick with it, not just leftovers you couldn\'t sell elsewhere.']];
 const rulesHtml=()=>`<ul class="house">${RULES.filter((_,i)=>!(i===2&&!admin()&&me()?.rate!=null)).map(([h,t])=>`<li><b>${esc(h)}</b>${esc(t)}</li>`).join('')}</ul>`;
 const spaced=c=>c.slice(0,4)+' '+c.slice(4),home=()=>location.origin+location.pathname;
-// A person with a fixed rate does not get the line about rates going up.
-const invite=(code,fixed)=>`You're invited to buy cards with my team.\n\n1. Open this link on your phone and follow the steps: ${home()}${code?'#join='+code:''}\n2. ${code?`Enter your access code: ${spaced(code)} (it works once)`:'I\'ll send you an access code to get in.'}\n\nThe rules:\n${RULES.filter((_,i)=>!(fixed&&i===2)).map(([h,t])=>`- ${h}. ${t}`).join('\n')}`;
+// The message you send. Real percentages go only to someone getting a code, never in the link-only version. A fixed rate person gets no line about rates going up.
+const payRule=code=>{const T=tiers(),z=T[T.length-1];return!code?'Bigger lists pay more.':T.length<2?`You get ${z[1]}% of market. Some cards have set rates, shown in the app.`:`You start at ${T[0][1]}% of market and earn up to ${z[1]}% on the part of your list above ${bucks(z[0])}. Some cards have set rates, shown in the app.`};
+const invite=(code,fixed)=>[`You're invited to buy cards with my team.`,code?`Your access code: ${spaced(code)} (works once)`:`I'll send you an access code to get in.`,
+  `GET THE APP\n1. Open this link on your phone:\n${home()}${code?'#join='+code:''}\n\n2. Add it to your home screen:\niPhone: in Safari, tap Share, then Add to Home Screen\nAndroid: in Chrome, tap the three dots, then Add to Home screen\n\n3. Open Buylist from your home screen and enter your code and name.`,
+  `THE RULES\n${['NM cards only.','Hand them in unsleeved, in an empty ETB or a white row box. Drop them off, or I pick them up.',...(fixed?[]:[payRule(code)]),RULES[3][1]].map(x=>'- '+x).join('\n')}`].join('\n\n');
+// Small pictures of the buttons to look for.
+const ICON={share:'<path d="M12 15V3m0 0L8 7m4-4 4 4M7 10H5v11h14V10h-2"/>',add:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8m-4-4h8"/>',dots:'<path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="4"/>'};
+const icon=k=>k?`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`:'';
 const installed=()=>matchMedia('(display-mode: standalone)').matches||!!navigator.standalone;
 const linkCode=()=>((location.hash.match(/^#join=([A-Za-z0-9]{6,12})$/)||[])[1]||'').toUpperCase();
 let installer=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();installer=e;if($('#hi'))welcome()});addEventListener('hashchange',()=>{if($('#hi'))welcome()});
@@ -263,11 +269,11 @@ function welcome(){
   const ua=navigator.userAgent,ios=/iPhone|iPad|iPod/.test(ua)||/Macintosh/.test(ua)&&navigator.maxTouchPoints>1,droid=/Android/.test(ua),code=linkCode(),
     inside=/Instagram|FBAN|FBAV|FB_IAB|Messenger|Snapchat|TikTok|musical_ly|Discord/i.test(ua),last=['Open Buylist from your home screen',`Enter your access code and your name there${ios?', not on this page':''}.`],
     steps=[...(inside?[[`Open this page in ${ios?'Safari':'Chrome'}`,'Tap the menu in the corner and choose to open it in your browser.']]:[]),
-      ...(ios?[['Tap the Share button','It\'s the square with an arrow. If you don\'t see it, tap the three dots first.'],['Choose Add to Home Screen','Scroll down to find it, then tap Add.'],last]
-      :droid?[...(installer?[]:[['Open the browser menu','Tap the three dots in the corner.'],['Choose Add to Home screen','Then tap Install or Add.']]),last]
+      ...(ios?[['Tap the Share button','It\'s the square with an arrow. If you don\'t see it, tap the three dots first.','share'],['Choose Add to Home Screen','Scroll down to find it, then tap Add.','add'],last]
+      :droid?[...(installer?[]:[['Open the browser menu','Tap the three dots in the corner.','dots'],['Choose Add to Home screen','Then tap Install or Add.','add']]),last]
       :[['Open this link on your phone','The app uses your phone\'s camera to scan cards.']])];
   $('#view').innerHTML=`<div id="hi"><h2 style="margin-top:4px">Buy cards with the team</h2><p class="note">Scan a card to see if it's wanted, the market price and how many are left, then lock it in.</p>
-  <h3>Get the app</h3>${installer&&!ios?'<button class="pri wide" id="hiI">Install Buylist</button>':''}<ol class="how">${steps.map(([h,t])=>`<li><b>${esc(h)}</b>${esc(t)}</li>`).join('')}</ol>
+  <h3>Get the app</h3>${installer&&!ios?'<button class="pri wide" id="hiI">Install Buylist</button>':''}<ol class="how">${steps.map(([h,t,k])=>`<li><b>${esc(h)}${icon(k)}</b>${esc(t)}</li>`).join('')}</ol>
   ${code?`<div class="yourcode"><span><span class="sub">Your access code, works once</span><span class="codeb">${esc(spaced(code))}</span></span><button id="hiC">Copy code</button></div>`:'<p class="note">No access code yet? Ask the person who sent you this link.</p>'}
   <h3>The rules</h3>${rulesHtml()}
   <button class="wide" id="hiG">${ios||droid?'Use it in this browser instead':'Enter an access code here'}</button><p><button class="link" id="hiA">Admin sign in</button></p></div>`;
