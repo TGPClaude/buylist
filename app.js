@@ -253,10 +253,21 @@ const RULES=[['NM only','Every card must be near mint.'],
 const rulesHtml=()=>`<ul class="house">${RULES.filter((_,i)=>!(i===2&&!admin()&&me()?.rate!=null)).map(([h,t])=>`<li><b>${esc(h)}</b>${esc(t)}</li>`).join('')}</ul>`;
 const spaced=c=>c.slice(0,4)+' '+c.slice(4),home=()=>location.origin+location.pathname;
 // The message you send. Real percentages go only to someone getting a code, never in the link-only version. A fixed rate person gets no line about rates going up.
-const payRule=code=>{const T=tiers(),z=T[T.length-1];return!code?'Bigger lists pay more.':T.length<2?`You get ${z[1]}% of market. Some cards have set rates, shown in the app.`:`You start at ${T[0][1]}% of market and earn up to ${z[1]}% on the part of your list above ${bucks(z[0])}. Some cards have set rates, shown in the app.`};
-const invite=(code,fixed)=>[`You're invited to buy cards with my team.`,code?`Your access code: ${spaced(code)} (works once)`:`I'll send you an access code to get in.`,
-  `GET THE APP\n1. Open this link on your phone:\n${home()}${code?'#join='+code:''}\n\n2. Add it to your home screen:\niPhone: in Safari, tap Share, then Add to Home Screen\nAndroid: in Chrome, tap the three dots, then Add to Home screen\n\n3. Open Buylist from your home screen and enter your code and name.`,
-  `THE RULES\n${['NM cards only.','Hand them in unsleeved, in an empty ETB or a white row box. Drop them off, or I pick them up.',...(fixed?[]:[payRule(code)]),RULES[3][1]].map(x=>'- '+x).join('\n')}`].join('\n\n');
+const payRule=code=>{const T=tiers(),z=T[T.length-1];return!code?['Bigger lists pay more']:[T.length<2?`Pay is ${z[1]}% of market`:`Pay starts at ${T[0][1]}% of market, up to ${z[1]}% on the part of your list above ${bucks(z[0])}`,'Some cards have set rates, listed in the app']};
+const invite=(code,fixed)=>`You're invited to buy cards with my team!
+
+1. Open this link on your phone
+${home()}${code?'#join='+code:''}
+
+2. Add it to your home screen
+iPhone (Safari): Share > Add to Home Screen
+Android (Chrome): 3 dots > Add to Home screen
+
+3. Open Buylist from your home screen
+${code?`Your code: ${spaced(code)} (works once)`:'I\'ll send you a code to get in'}
+
+Rules
+${['NM cards only','Unsleeved, in an empty ETB or white row box','Drop them off, or I pick them up',...(fixed?[]:payRule(code)),'Steady volume and loyalty matter most'].map(x=>'• '+x).join('\n')}`;
 // Small pictures of the buttons to look for.
 const ICON={share:'<path d="M12 15V3m0 0L8 7m4-4 4 4M7 10H5v11h14V10h-2"/>',add:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8v8m-4-4h8"/>',dots:'<path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="4"/>'};
 const icon=k=>k?`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`:'';
