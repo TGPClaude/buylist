@@ -58,9 +58,9 @@ const isShiny=c=>c.r==='Shiny Rare'||c.r==='Shiny Holo Rare'&&!/ (V|VMAX|VSTAR)(
 // Half art ex: the regular Double Rare, numbered inside the set (084/103, never 138/103), plus two promos with the same half art.
 const inSet=c=>{const x=/^(\d+)\/(\d+)$/.exec(c.no);return!!x&&+x[1]<=+x[2]};
 const half=c=>c.r==='Double Rare'&&/ ex( |$)/.test(c.n)&&inSet(c)||c.p===696608||c.p===641610;
-// Regular V and VMAX: numbered inside the set, with nothing like (Full Art) in the name. The promos were checked by picture.
+// The V rate: regular Vs, and VMAXs up to $5. Regular means numbered inside the set, with nothing like (Full Art) in the name. The promos were checked by picture.
 const VP=new Set([220281,223757,232434,232611,238546,238553,247296,247297,251086,251089,251090,251101,253417,260711,262563,262571,268710,268712,478423,478424]);
-const vcard=c=>c.k==='P'&&/^(Ultra Rare|Classic Collection)$/.test(c.r)&&/ (V|VMAX)( \(\d+\))?$/.test(c.n)&&inSet(c)||VP.has(c.p);
+const vcard=c=>!(/ VMAX/.test(c.n)&&mkt(c)>5)&&(c.k==='P'&&/^(Ultra Rare|Classic Collection)$/.test(c.r)&&/ (V|VMAX)( \(\d+\))?$/.test(c.n)&&inSet(c)||VP.has(c.p));
 // Up to $10 has its own limit (none, to start with). 30th Celebration stays on the other limits.
 const mid=c=>{const p=mkt(c);return p!=null&&p<=10&&!/30th Celebration/.test(c.g+' '+c.n)};
 const cheapT=c=>c.k==='T'&&mid(c);       // trainers with no limit have a flat rate
@@ -79,11 +79,12 @@ function verdict(c){
     if(c.ask&&!o?.listed&&(p==null||p>L))return['warn','On the list, but ask before buying 30th Celebration singles over $'+L];
     return p==null?['warn','On the list. No market price available']:['good','On the list'];
   }
+  if(p!=null&&c.v.every(x=>cheap(c,x[0])))return['bad','Not wanted: under $1'];
   if(c.k==='I')return['bad','Not wanted: no item cards'];
   if(/Black Bolt|White Flare/.test(c.g))return['bad','Not wanted: no Black Bolt or White Flare'];
   if(c.old)return['bad','Not wanted: older than Sword & Shield'];
   if(p==null)return['warn','Ask first. No market price available'];
-  if(/Delta Reign/.test(c.g))return p<4?['good','Wanted: Delta Reign under $4']:['bad','Not wanted: Delta Reign needs to be under $4'];
+  if(/Delta Reign/.test(c.g))return p<4?['good','Wanted: Delta Reign from $1 to $4']:['bad','Not wanted: Delta Reign needs to be under $4'];
   if(c.k==='T')return p<L?['warn','Ask first: only select trainers']:['bad','Not wanted: this trainer is not on the list'];
   if(isShiny(c))return baby(c)?['good','Wanted: baby shiny, $1 to $10']:['bad','Not wanted: baby shinies need to be $1 to $10'];
   if(/Chaos Rising/.test(c.g))return /Greninja/.test(c.n)&&/Special Illustration/.test(c.r)?['bad','Not wanted: Greninja special illustration rare']:p<L?['good','Wanted: any Chaos Rising card']:['warn','Ask first: over $'+L+' and not on the list'];
@@ -91,8 +92,10 @@ function verdict(c){
   if(c.r==='Double Rare'&&STARS.test(c.n))return['good','Wanted: Pikachu, Charizard, Gengar and Eeveelution ex'];
   return FULL.test(c.r+' '+c.n)||/^Shiny/.test(c.r)?['good','Wanted: illustration rare or full art under $'+L]:['warn','Ask first: not an illustration rare or full art'];
 }
-const barred=c=>isShiny(c)&&mkt(c)>10&&ov.get(c.p)?.listed!==true;       // the database refuses these too
-const low=c=>!high(c)&&(listed(c)||((FULL.test(c.r+' '+c.n)||baby(c)||/^Shiny/.test(c.r))&&verdict(c)[0]==='good'));
+// Never bought: baby shinies over $10, and anything under $1 that is not pictured. The database refuses these too.
+const cheap=(c,v)=>{const p=mkt(c,v)??mkt(c);return p!=null&&p<1&&!c.pic};
+const barred=(c,v)=>ov.get(c.p)?.listed!==true&&(isShiny(c)&&mkt(c)>10||cheap(c,v));
+const low=c=>!high(c)&&(listed(c)||!cheap(c)&&((FULL.test(c.r+' '+c.n)||baby(c)||/^Shiny/.test(c.r))&&verdict(c)[0]==='good'));
 
 /* ---------- counts and lists ---------- */
 const have=pid=>(+S?.counts?.[pid]||0)+Q.filter(b=>b.pid===pid).reduce((a,b)=>a+b.qty,0);
@@ -151,7 +154,7 @@ function drawRates(V){
   V.innerHTML=`<div class="mine"><h2 style="margin-top:0">${admin()?'Team rates':'Your rates'}${fixed?'':` <span class="aside">(up to ${Math.max(...T_.map(x=>x[1]))}%)</span>`}</h2><p class="note">Percent of market price.</p>
   <ul class="rates">${fixed?li('Your list',me().rate):T_.map((x,i)=>li(x[0]?`List of ${bucks(x[0])} or more`:T_[1]?`List under ${bucks(T_[1][0])}`:'Any list',x[1],x===at)).join('')}</ul>
   <h2>Set rates <span class="aside">(random, low demand, but will take at lower %s)</span></h2><p class="note">Always the same, whatever the size of the list.</p>
-  <ul class="rates">${li('Baby shinies, $1 to $10',R().shiny??75)}${li("Half art ex's",R().half??70)}${li('V and VMAX, not full art',R().v??80)}${li('Trainers up to $10, except 30th Celebration',R().trainer_pay??80)}</ul></div>`;
+  <ul class="rates">${li('Baby shinies, $1 to $10',R().shiny??75)}${li("Half art ex's",R().half??70)}${li('V, and VMAX up to $5, not full art',R().v??80)}${li('Trainers up to $10, except 30th Celebration',R().trainer_pay??80)}</ul></div>`;
 }
 function drawMine(V){
   const L=now();
@@ -176,7 +179,7 @@ function drawTeam(V){
   <h2>People</h2>${T.members.map(m=>{const a=B.filter(b=>b.member===m.id);return `<button class="person" data-who="${esc(m.id)}"><span><b>${esc(m.name)}</b>${m.role==='admin'?' <span class="tag">You</span>':''}${m.active?'':' <span class="tag bad">No access</span>'}<span class="sub">${sum(a,qty)} cards, ${usd(sum(a,val))} market<span class="mine"> · ${m.rate==null?'standard pay':m.rate+'%'}</span></span></span><span class="num mine" style="font-size:22px">${usd(sum(a,owed))}</span></button>`}).join('')}
   <h2>Invite someone</h2><p class="note">Create a code for each person, then tap Send. The message has the link, their code and your rules. Each code works once.</p><div class="two"><div><label for="cl">Who is it for?</label><input id="cl" maxlength="40" autocomplete="off"></div><div><label for="cr">Own pay rate, %</label><input id="cr" inputmode="decimal" placeholder="Standard"></div></div><p class="sub" style="margin:6px 0 0">Leave the rate empty for standard pay.</p><div class="acts"><button class="pri" id="mk">Create invite</button><button id="lk">Share link only</button></div>
   ${codes.length?`<ul class="lines">${codes.map(c=>`<li><span><span class="codeb">${esc(c.code.slice(0,4))} ${esc(c.code.slice(4))}</span><span class="sub">${esc(c.label||'No name')} · ${c.rate==null?'standard pay':c.rate+'%'}</span></span><span class="two"><button data-inv="${esc(c.code)}">Send</button><button data-kill="${c.id}">Cancel</button></span></li>`).join('')}</ul>`:''}
-  <h2>Limits</h2><p class="note">How many of each card the whole team can buy. Leave either of the first two empty for no limit. 30th Celebration cards under $10 use the $10 to $${s.price_line} limits.</p><div class="two"><div><label for="lm">Up to $10</label><input id="lm" inputmode="numeric" placeholder="No limit" value="${s.cap_mid??''}"></div><div><label for="ll">$10 to $${s.price_line}</label><input id="ll" inputmode="numeric" placeholder="No limit" value="${s.cap_low??''}"></div><div><label for="lh">$${s.price_line} and up</label><input id="lh" inputmode="numeric" value="${s.cap_high}"></div><div><label for="lt">Trainers over $10</label><input id="lt" inputmode="numeric" value="${s.cap_trainer}"></div></div><h2>Standard pay</h2><p class="note">Based on the market value someone brings in during a round. The rate covers their whole list.</p>${[0,1,2].map(i=>{const t=tiers()[i];return `<div class="two"><div><label for="ta${i}">From, $</label><input id="ta${i}" inputmode="decimal" ${i?'':'disabled'} value="${t?t[0]:''}"></div><div><label for="tp${i}">Pay, %</label><input id="tp${i}" inputmode="decimal" value="${t?t[1]:''}"></div></div>`}).join('')}<div class="two"><div><label for="ts">Baby shinies, %</label><input id="ts" inputmode="decimal" value="${s.shiny_rate}"></div><div><label for="th">Half art ex's, %</label><input id="th" inputmode="decimal" value="${s.half_rate}"></div><div><label for="tt">Trainers up to $10, %</label><input id="tt" inputmode="decimal" value="${s.trainer_rate}"></div><div><label for="tv">V and VMAX, %</label><input id="tv" inputmode="decimal" value="${s.v_rate}"></div></div><div class="acts"><button class="pri" id="lim">Save</button></div>
+  <h2>Limits</h2><p class="note">How many of each card the whole team can buy. Leave either of the first two empty for no limit. 30th Celebration cards under $10 use the $10 to $${s.price_line} limits.</p><div class="two"><div><label for="lm">Up to $10</label><input id="lm" inputmode="numeric" placeholder="No limit" value="${s.cap_mid??''}"></div><div><label for="ll">$10 to $${s.price_line}</label><input id="ll" inputmode="numeric" placeholder="No limit" value="${s.cap_low??''}"></div><div><label for="lh">$${s.price_line} and up</label><input id="lh" inputmode="numeric" value="${s.cap_high}"></div><div><label for="lt">Trainers over $10</label><input id="lt" inputmode="numeric" value="${s.cap_trainer}"></div></div><h2>Standard pay</h2><p class="note">Based on the market value someone brings in during a round. The rate covers their whole list.</p>${[0,1,2].map(i=>{const t=tiers()[i];return `<div class="two"><div><label for="ta${i}">From, $</label><input id="ta${i}" inputmode="decimal" ${i?'':'disabled'} value="${t?t[0]:''}"></div><div><label for="tp${i}">Pay, %</label><input id="tp${i}" inputmode="decimal" value="${t?t[1]:''}"></div></div>`}).join('')}<div class="two"><div><label for="ts">Baby shinies, %</label><input id="ts" inputmode="decimal" value="${s.shiny_rate}"></div><div><label for="th">Half art ex's, %</label><input id="th" inputmode="decimal" value="${s.half_rate}"></div><div><label for="tt">Trainers up to $10, %</label><input id="tt" inputmode="decimal" value="${s.trainer_rate}"></div><div><label for="tv">V, VMAX up to $5, %</label><input id="tv" inputmode="decimal" value="${s.v_rate}"></div></div><div class="acts"><button class="pri" id="lim">Save</button></div>
   <h2>Finish this round</h2><p class="note">Starts everyone's counts from zero. Everything so far is kept in History.</p><div class="acts"><button id="tcopy">Copy team sheet</button><button id="nr">Start a new round</button></div>`;
 }
 function drawPerson(V,m,A){
@@ -189,7 +192,7 @@ function drawPerson(V,m,A){
 }
 
 /* ---------- card sheet ---------- */
-const WHY={limit_reached:d=>+d?`Someone got there first. Only ${+d} left.`:'Someone got there first. None left.',not_a_member:()=>'You no longer have access.',not_wanted:()=>'Baby shinies over $10 are not wanted.',bad_quantity:()=>'Enter between 1 and 200.',unknown_card:()=>'This card is not in the team list yet.',busy:()=>'Too many tries. Wait a minute.',offline:()=>'No signal. Try again in a moment.',signed_out:()=>'Please sign in again.'};
+const WHY={limit_reached:d=>+d?`Someone got there first. Only ${+d} left.`:'Someone got there first. None left.',not_a_member:()=>'You no longer have access.',not_wanted:()=>'This card is not wanted at its current price.',bad_quantity:()=>'Enter between 1 and 200.',unknown_card:()=>'This card is not in the team list yet.',busy:()=>'Too many tries. Wait a minute.',offline:()=>'No signal. Try again in a moment.',signed_out:()=>'Please sign in again.'};
 const why=e=>(WHY[e.code]||(()=>'That did not work. Try again.'))(e.detail);
 function openCard(c){
   const d=$('#dlg'),vd=verdict(c);let v=c.v[0]?.[0]||'';const o=ov.get(c.p);
@@ -199,9 +202,9 @@ function openCard(c){
   <p id="dw" class="verdict" role="status"></p><div class="acts"><button type="button" id="dx">Close</button><button type="button" class="pri" id="dl"></button></div>
   ${admin()?`<fieldset><legend>Admin</legend><label for="ao">Buylist</label><select id="ao" style="width:100%"><option value="">Standard rules</option><option value="1" ${o?.listed===true?'selected':''}>Always on the list</option><option value="0" ${o?.listed===false?'selected':''}>Not wanted</option></select><div class="two"><div><label for="ac">Limit</label><input id="ac" inputmode="numeric" placeholder="Standard" value="${o?.cap??''}"></div><div><label for="an">Note</label><input id="an" maxlength="120" value="${esc(o?.note||'')}"></div></div><div class="acts"><button type="button" id="as">Save for everyone</button></div></fieldset>`:''}`;
   let stop='';
-  const upd=()=>{const k=cap(c),l=left(c),p=mkt(c,v),n=parseInt($('#dq').value)||0,r=rateFor(c),no=barred(c),ok=!no&&n>=1&&n<=200&&(l==null||n<=l);
+  const upd=()=>{const k=cap(c),l=left(c),p=mkt(c,v),n=parseInt($('#dq').value)||0,r=rateFor(c),no=barred(c,v),ok=!no&&n>=1&&n<=200&&(l==null||n<=l);
     $('#dd').innerHTML=`<dt>Market price</dt><dd>${usd(p)}</dd>${no?'':`${r==null?'':`<dt class="mine">You get (${r}%)</dt><dd class="good mine">${usd(p==null?null:p*r/100)}</dd>`}<dt>${k==null?'Limit':'Left for the team'}</dt><dd>${k==null?'None':`${l} of ${k}`}</dd>`}`;
-    const w=$('#dw');w.className='verdict '+(stop||!ok?'bad':'');w.textContent=stop||(no?'These can\'t be added.':n<1||n>200?'Enter between 1 and 200.':l===0?'All taken.':!ok?`Only ${l} left.`:l==null?'':`${l-n} left after this.`);
+    const w=$('#dw');w.className='verdict '+(stop||!ok?'bad':'');w.textContent=stop||(no?(isShiny(c)&&mkt(c)>10?'Baby shinies over $10 can\'t be added.':'Cards under $1 can\'t be added.'):n<1||n>200?'Enter between 1 and 200.':l===0?'All taken.':!ok?`Only ${l} left.`:l==null?'':`${l-n} left after this.`);
     const b=$('#dl');b.disabled=!ok;b.textContent=no?'Not buying':vd[0]==='bad'?'Add anyway':'Lock it in'};
   d.oninput=e=>{stop='';if(e.target.id==='dv')v=e.target.value;if(['dv','dq'].includes(e.target.id))upd()};
   d.onclick=async e=>{
