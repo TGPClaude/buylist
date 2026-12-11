@@ -71,9 +71,9 @@ const steps=t=>tiers().reduce((a,[lo,p],i,T)=>a+Math.max(0,Math.min(t,T[i+1]?.[0
 const tier=(t,paid=0)=>t<=paid?step(t)[1]:(steps(t)-steps(paid))*100/(t-paid);
 const paidSoFar=()=>sum((S?.buys||[]).filter(b=>b.round===S?.round?.id&&b.status==='paid'),val);
 const pct=r=>+(+r).toFixed(1);
-// Sets that pay the normal rates but never above a ceiling. Key, name, reason shown on the Rates tab, and which sets count. 30th Celebration is not one of them.
-const CEILINGS=[['s151','151','Poor QC',/^SV: Scarlet & Violet 151$/],['s25','25th Celebrations','Oversupplied',/^Celebrations(:|$)/],['dr','Delta Reign','Too new',/^ME06: Delta Reign$/]];
-const ceil=k=>R().ceilings?.[k]??82.5,ceiling=c=>{const x=CEILINGS.find(x=>x[3].test(c.g));return x?ceil(x[0]):100};
+// Sets that pay the normal rates but never above a ceiling. Key, name, reason shown on the Rates tab, and which cards count (checked against set and card name).
+const CEILINGS=[['s151','151','Poor QC',/^SV: Scarlet & Violet 151 /],['s30','30th Celebration','Oversupplied',/30th Celebration/],['dr','Delta Reign','Too new',/^ME06: Delta Reign /]];
+const ceil=k=>R().ceilings?.[k]??82.5,ceiling=c=>{const x=CEILINGS.find(x=>x[3].test(c.g+' '+c.n));return x?ceil(x[0]):100};
 const normal=(c,total)=>baby(c)?R().shiny??75:half(c)?R().half??70:cheapT(c)?R().trainer_pay??80:vcard(c)?R().v??80:me()?.rate??tier(total??sum(now(),val),paidSoFar());
 const rateFor=(c,total)=>admin()?me().rate:Math.min(normal(c,total),ceiling(c));
 const high=c=>(mkt(c)??99)>=R().line;
