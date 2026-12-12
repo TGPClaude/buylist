@@ -11,13 +11,15 @@ jobs:
     environment: {name: github-pages, url: '${{ steps.d1.outputs.page_url || steps.d2.outputs.page_url }}'}
     steps:
       - uses: actions/checkout@v4
+      - name: Add any new sets (keeps everything as it was if this fails)
+        run: pip install --quiet numpy pillow && python3 tools/add_sets.py --write || true
       - name: Get today's prices (keeps the old ones if this fails)
         run: python3 tools/refresh_prices.py || true
       - name: Save new prices
         run: |
           git config user.name price-bot
           git config user.email price-bot@users.noreply.github.com
-          git add cards.json catalog.json
+          git add cards.json catalog.json prints.json
           git diff --cached --quiet || (git commit -m "Daily prices" && git push)
       - run: mkdir site && cp -r index.html matcher.js app.js local.js sw.js app.webmanifest robots.txt *.json img icons site/
       - uses: actions/upload-pages-artifact@v3

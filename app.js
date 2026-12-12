@@ -80,12 +80,13 @@ const normal=(c,total)=>baby(c)?R().shiny??75:half(c)?R().half??70:cheapT(c)?R()
 const rateFor=(c,total)=>admin()?me().rate:Math.min(normal(c,total),ceiling(c));
 const high=c=>(mkt(c)??99)>=R().line;
 const listed=c=>ov.get(c.p)?.listed??!!c.pic;
-const cap=c=>ov.get(c.p)?.cap??(mid(c)?R().mid??null:c.k==='T'?R().trainer:high(c)?R().high:R().low);       // null means no limit
+const cap=c=>ov.get(c.p)?.cap??(lowMode()?R().low_cap??35:mid(c)?R().mid??null:c.k==='T'?R().trainer:high(c)?R().high:R().low);       // null means no limit
 const note=c=>ov.get(c.p)?.note||c.note||'';
 const FULL=/Illustration|Ultra Rare|Secret|Hyper|Full Art|Alternate/i,STARS=/pikachu|charizard|gengar|vaporeon|jolteon|flareon|espeon|umbreon|leafeon|glaceon|sylveon/i;
 function verdict(c){
   const p=mkt(c),L=R().line,o=ov.get(c.p);
   if(o?.listed===false)return['bad','Not wanted right now'];
+  if(lowMode()){if(o?.listed)return['good','On the list'];const w=lowWhy(c,bestV(c));return w?['bad','Not wanted: '+w]:['good','Wanted: $0.90 to $10']}
   if(listed(c)){
     if(c.ask&&!o?.listed&&(p==null||p>L))return['warn','On the list, but ask before buying 30th Celebration singles over $'+L];
     return p==null?['warn','On the list. No market price available']:['good','On the list'];
@@ -103,9 +104,17 @@ function verdict(c){
   if(c.r==='Double Rare'&&STARS.test(c.n))return['good','Wanted: Pikachu, Charizard, Gengar and Eeveelution ex'];
   return FULL.test(c.r+' '+c.n)||/^Shiny/.test(c.r)?['good','Wanted: illustration rare or full art under $'+L]:['warn','Ask first: not an illustration rare or full art'];
 }
+/* ---------- $0.90 to $10 mode (switched under Team). The database has the same rules in _low_why. ---------- */
+const lowMode=()=>R().mode==='low',STAMPED=/\([^)]*(stamp|prerelease|staff|league|championship|regional|national|world|winner|finalist|top \d|holiday calendar|pok[eé]mon center|play! ?pok|professor program|gym|great ball|eb ?games|gamestop|target|walmart|best buy|toys ?r ?us|sdcc|comic.?con|pax|origins|e3|trick or trade|mcdonald|general mills|build.?a.?bear|kellogg|burger king|anniversary|library|illustration contest|in-store event|pok[eé]ween|pok[eé]mon day|pok[eé]mon together|futsal|european promo|jumbo|oversize)[^)]*\)/i,REVNAME=/\([^)]*reverse[^)]*\)/i,ALTHOLO=/\([^)]*(cosmos|cracked ice|water web|sheen|mirage|line holo|sparkle|energy holo|energy symbol|poke ?ball|master ball|dusk ball|love ball|friend ball|quick ball|pattern|non-holo|holo common)[^)]*\)/i,FULLNAME=/\((full art|alternate full art|texture full art|secret|alternate art secret)\)/i,RULEBOX=/ (ex|EX|GX|V|VMAX|VSTAR|V-UNION)( |$|\()/,FULLRAR=["Ultra Rare", "Illustration Rare", "Special Illustration Rare", "Secret Rare", "Hyper Rare", "Mega Hyper Rare", "Rainbow Rare", "Shiny Ultra Rare", "Shiny Holo Rare", "Shiny Rare", "Futuristic Rare", "Mega Attack Rare", "Black White Rare", "RGB Rare", "Double Rare"];
+// Wanted: a full art, a half art ex, V, VMAX, VSTAR or GX, or a baby shiny. Never 30th Celebration, a reverse holo, a stamp or a special holo like cosmos.
+const lowWhy=(c,v)=>{const x=(v&&c.v.find(a=>a[0]===v))||c.v[0],p=x?x[1]:null;
+  return!c.ls||thirty(c)?'not a set we buy right now':/reverse/i.test(x?.[0]||'')||REVNAME.test(c.n)?'reverse holo':STAMPED.test(c.n)?'stamped':ALTHOLO.test(c.n)?'special holo version':!(FULLRAR.includes(c.r||'')||FULLNAME.test(c.n)||RULEBOX.test(c.n))?'not a full art, or a half art ex, V or GX':p==null?'no market price':p<0.9?'under $0.90':p>10?'over $10':''};
+const bestV=c=>(c.v.find(x=>!lowWhy(c,x[0]))||c.v[0])?.[0]||'';
+const lowOk=c=>ov.get(c.p)?.listed===true||ov.get(c.p)?.listed!==false&&!lowWhy(c,bestV(c));
+/* ---------- end of $0.90 to $10 mode rules ---------- */
 // Never bought: baby shinies over $10, and anything under $1 that is not pictured. The database refuses these too.
 const cheap=(c,v)=>{const p=mkt(c,v)??mkt(c);return p!=null&&p<1&&!c.pic};
-const barred=(c,v)=>ov.get(c.p)?.listed!==true&&(isShiny(c)&&mkt(c)>10||cheap(c,v));
+const barred=(c,v)=>ov.get(c.p)?.listed!==true&&(lowMode()?!!lowWhy(c,v):isShiny(c)&&mkt(c)>10||cheap(c,v));
 const low=c=>!high(c)&&(listed(c)||!cheap(c)&&((FULL.test(c.r+' '+c.n)||baby(c)||/^Shiny/.test(c.r))&&verdict(c)[0]==='good'));
 
 /* ---------- counts and lists ---------- */
@@ -123,7 +132,7 @@ const nm=b=>{const c=byId.get(b.pid);return c?[c.n,c.no,setName(c.g)]:['Card '+b
 /* ---------- drawing ---------- */
 const pic=c=>c.im?`<span class="pic" style="background-image:url(img/s${c.im[0]}.jpg);background-position:${c.im[1]%5*25}% ${(c.im[1]/5|0)*100/3}%"></span>`:`<span class="pic"><img loading="lazy" alt="" src="https://tcgplayer-cdn.tcgplayer.com/product/${+c.p}_200w.jpg" onerror="this.remove()"></span>`;
 function tile(c){
-  const h=have(c.p),k=cap(c),p=mkt(c),n=Math.min(k??0,10),r=rateFor(c,TOTAL+(p??0));
+  const h=have(c.p),k=cap(c),p=mkt(c,lowMode()?bestV(c):undefined),n=Math.min(k??0,10),r=rateFor(c,TOTAL+(p??0));
   return `<button class="card ${k!=null&&h>=k?'full':''}" data-c="${c.p}">${pic(c)}<b>${esc(c.n)}</b><span class="sub">${esc(c.no)} · ${esc(setName(c.g))}</span><span class="pr"><span class="num">${usd(p)}</span><span class="pay mine">${p==null||r==null?'':'you get '+usd(p*r/100)}</span></span>${k==null?`<span class="left good">No limit</span>`:`<span class="pips" aria-hidden="true">${Array.from({length:n},(_,i)=>`<i class="${i<Math.ceil(h/k*n)?'on':''}"></i>`).join('')}</span><span class="left">${h>=k?'All taken':`${k-h} left`}</span>`}${note(c)?`<span class="sub warn">${esc(note(c))}</span>`:''}</button>`;
 }
 const row=c=>{const v=verdict(c);return `<button class="hit" data-c="${c.p}"><span><b>${esc(c.n)}</b><span class="sub">${esc(c.no)} · ${esc(setName(c.g))}</span><span class="${v[0]}" style="font-size:14px">${esc(v[1])}</span></span><span class="num" style="font-size:20px">${usd(mkt(c))}</span></button>`};
@@ -141,7 +150,17 @@ function draw(){
 }
 // Opening a set remembers the spot in the full list, so going back lands in the same place.
 let spot=0;const openSet=n=>{if(!setF)spot=scrollY;setF=n;draw();scrollTo(0,n?0:spot)};
+// In $0.90 to $10 mode the buylist is every wanted card, newest sets first.
+function drawLow(V){
+  const pool=[...byId.values()].filter(lowOk),day=new Map();for(const c of pool){const n=shelf(c);if(!day.has(n)||c.day>day.get(n))day.set(n,c.day)}
+  const names=[...day.keys()].sort((a,b)=>day.get(b).localeCompare(day.get(a))||a.localeCompare(b));   // newest release first; sets with no real date go last
+  if(setF&&!names.includes(setF))setF='';const show=setF?[setF]:names,lim=setF?999:4;
+  V.innerHTML=`${live===false?'<p class="warn" style="margin:0 0 12px"><b>No signal. Counts may be out of date.</b></p>':''}
+  <div class="filters">${setF?'<button id="allS">← All sets</button>':''}<select id="setF" aria-label="Set"><option value="">All sets</option>${names.map(n=>`<option ${n===setF?'selected':''}>${esc(n)}</option>`).join('')}</select></div>`+
+  show.map(n=>{const a=pool.filter(c=>shelf(c)===n).sort((x,y)=>(mkt(y,bestV(y))??0)-(mkt(x,bestV(x))??0));return `<h2>${esc(n)}</h2><div class="grid">${a.slice(0,lim).map(tile).join('')}</div>${a.length>lim?`<button class="more" data-set="${esc(n)}">All ${a.length} from ${esc(n)}</button>`:''}`}).join('');
+}
 function drawBuy(V){
+  if(lowMode())return drawLow(V);
   const L=R().line,isLow=seg==='low',pool=[...byId.values()].filter(isLow?low:c=>high(c)&&listed(c)),
     of=c=>isLow?shelf(c):c.s||setName(c.g),names=[...new Set(pool.map(of))],order=isLow?null:D.sections.map(s=>s.n);
   order?names.sort((a,b)=>(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99)):names.sort((a,b)=>newest(b,pool)-newest(a,pool));
@@ -192,7 +211,9 @@ function drawTeam(V){
   <h2>People</h2>${T.members.map(m=>{const a=B.filter(b=>b.member===m.id);return `<button class="person" data-who="${esc(m.id)}"><span><b>${esc(m.name)}</b>${m.role==='admin'?' <span class="tag">You</span>':''}${m.active?'':' <span class="tag bad">No access</span>'}<span class="sub">${sum(a,qty)} cards, ${usd(sum(a,val))} market<span class="mine"> · ${m.rate==null?'standard pay':m.rate+'%'}</span></span></span><span class="num mine" style="font-size:22px">${usd(sum(a,owed))}</span></button>`}).join('')}
   <h2>Invite someone</h2><p class="note">Create a code for each person, then tap Send. The message has the link, their code and your rules. Each code works once.</p><div class="two"><div><label for="cl">Who is it for?</label><input id="cl" maxlength="40" autocomplete="off"></div><div><label for="cr">Own pay rate, %</label><input id="cr" inputmode="decimal" placeholder="Standard"></div></div><p class="sub" style="margin:6px 0 0">Leave the rate empty for standard pay.</p><div class="acts"><button class="pri" id="mk">Create invite</button><button id="lk">Share link only</button></div>
   ${codes.length?`<ul class="lines">${codes.map(c=>`<li><span><span class="codeb">${esc(c.code.slice(0,4))} ${esc(c.code.slice(4))}</span><span class="sub">${esc(c.label||'No name')} · ${c.rate==null?'standard pay':c.rate+'%'}</span></span><span class="two"><button data-inv="${esc(c.code)}">Send</button><button data-kill="${c.id}">Cancel</button></span></li>`).join('')}</ul>`:''}
-  <h2>Limits</h2><p class="note">How many of each card the whole team can buy. Leave either of the first two empty for no limit. Cards under $1, all 30th Celebration cards and First Partners use the other limits.</p><div class="two"><div><label for="lm">$1 to $10</label><input id="lm" inputmode="numeric" placeholder="No limit" value="${s.cap_mid??''}"></div><div><label for="ll">Others under $${s.price_line}</label><input id="ll" inputmode="numeric" placeholder="No limit" value="${s.cap_low??''}"></div><div><label for="lh">$${s.price_line} and up</label><input id="lh" inputmode="numeric" value="${s.cap_high}"></div><div><label for="lt">Other trainers</label><input id="lt" inputmode="numeric" value="${s.cap_trainer}"></div></div><h2>Standard pay</h2><p class="note">Based on the market value someone brings in during a round. Each rate covers only the amount above its mark, so a $2,500 list is paid part at the first rate and part at the second. Use the empty row to add one, or clear a row to remove it.</p>${[...tiers(),null].slice(0,6).map((t,i)=>{return `<div class="two"><div><label for="ta${i}">From, $</label><input id="ta${i}" inputmode="decimal" ${i?'':'disabled'} value="${t?t[0]:''}"></div><div><label for="tp${i}">Pay, %</label><input id="tp${i}" inputmode="decimal" value="${t?t[1]:''}"></div></div>`}).join('')}<div class="two"><div><label for="ts">Baby shinies, %</label><input id="ts" inputmode="decimal" value="${s.shiny_rate}"></div><div><label for="th">Half art ex's, %</label><input id="th" inputmode="decimal" value="${s.half_rate}"></div><div><label for="tt">Trainers up to $10, %</label><input id="tt" inputmode="decimal" value="${s.trainer_rate}"></div><div><label for="tv">V, VMAX up to $5, %</label><input id="tv" inputmode="decimal" value="${s.v_rate}"></div>${CEILINGS.map(([k,n])=>`<div><label for="max-${k}">${n} max, %</label><input id="max-${k}" inputmode="decimal" value="${s.ceilings[k]}"></div>`).join('')}</div><div class="acts"><button class="pri" id="lim">Save</button></div>
+  <h2>What the team buys</h2><p class="note">Switch any time. Everything set up for the full buylist is kept.</p><div class="seg" role="group" aria-label="What the team buys"><button data-mode="full" aria-pressed="${s.mode!=='low'}">Full buylist</button><button data-mode="low" aria-pressed="${s.mode==='low'}">$0.90 to $10</button></div>
+  <label for="lcap">Limit per card in $0.90 to $10 mode</label><input id="lcap" inputmode="numeric" value="${s.cap_lowmode??35}"><p class="sub" style="margin:6px 0 0">${s.mode==='low'?'On now: Sun & Moon and newer, $0.90 to $10: full arts, half art ex, V and GX, and baby shinies. No 30th Celebration, reverse holos, stamps or special holos. Tap $0.90 to $10 again to save a new limit.':'Pay stays the same in both.'}</p>
+  <h2>Limits${s.mode==='low'?' (full buylist)':''}</h2><p class="note">How many of each card the whole team can buy. Leave either of the first two empty for no limit. Cards under $1, all 30th Celebration cards and First Partners use the other limits.</p><div class="two"><div><label for="lm">$1 to $10</label><input id="lm" inputmode="numeric" placeholder="No limit" value="${s.cap_mid??''}"></div><div><label for="ll">Others under $${s.price_line}</label><input id="ll" inputmode="numeric" placeholder="No limit" value="${s.cap_low??''}"></div><div><label for="lh">$${s.price_line} and up</label><input id="lh" inputmode="numeric" value="${s.cap_high}"></div><div><label for="lt">Other trainers</label><input id="lt" inputmode="numeric" value="${s.cap_trainer}"></div></div><h2>Standard pay</h2><p class="note">Based on the market value someone brings in during a round. Each rate covers only the amount above its mark, so a $2,500 list is paid part at the first rate and part at the second. Use the empty row to add one, or clear a row to remove it.</p>${[...tiers(),null].slice(0,6).map((t,i)=>{return `<div class="two"><div><label for="ta${i}">From, $</label><input id="ta${i}" inputmode="decimal" ${i?'':'disabled'} value="${t?t[0]:''}"></div><div><label for="tp${i}">Pay, %</label><input id="tp${i}" inputmode="decimal" value="${t?t[1]:''}"></div></div>`}).join('')}<div class="two"><div><label for="ts">Baby shinies, %</label><input id="ts" inputmode="decimal" value="${s.shiny_rate}"></div><div><label for="th">Half art ex's, %</label><input id="th" inputmode="decimal" value="${s.half_rate}"></div><div><label for="tt">Trainers up to $10, %</label><input id="tt" inputmode="decimal" value="${s.trainer_rate}"></div><div><label for="tv">V, VMAX up to $5, %</label><input id="tv" inputmode="decimal" value="${s.v_rate}"></div>${CEILINGS.map(([k,n])=>`<div><label for="max-${k}">${n} max, %</label><input id="max-${k}" inputmode="decimal" value="${s.ceilings[k]}"></div>`).join('')}</div><div class="acts"><button class="pri" id="lim">Save</button></div>
   <h2>Finish this round</h2><p class="note">Starts everyone's counts from zero. Everything so far is kept in History.</p><div class="acts"><button id="tcopy">Copy team sheet</button><button id="nr">Start a new round</button></div>`;
 }
 function drawPerson(V,m,A){
@@ -208,16 +229,16 @@ function drawPerson(V,m,A){
 const WHY={limit_reached:d=>+d?`Someone got there first. Only ${+d} left.`:'Someone got there first. None left.',not_a_member:()=>'You no longer have access.',not_wanted:()=>'This card is not wanted at its current price.',bad_quantity:()=>'Enter between 1 and 200.',unknown_card:()=>'This card is not in the team list yet.',busy:()=>'Too many tries. Wait a minute.',offline:()=>'No signal. Try again in a moment.',signed_out:()=>'Please sign in again.'};
 const why=e=>(WHY[e.code]||(()=>'That did not work. Try again.'))(e.detail);
 function openCard(c){
-  const d=$('#dlg'),vd=verdict(c);let v=c.v[0]?.[0]||'';const o=ov.get(c.p);
+  const d=$('#dlg'),vd=verdict(c);let v=lowMode()?bestV(c):c.v[0]?.[0]||'';const o=ov.get(c.p);
   d.innerHTML=`<div class="dh">${pic(c)}<div><h3>${esc(c.n)}</h3><span class="sub">${esc(c.no)} · ${esc(setName(c.g))}</span><p class="verdict ${vd[0]}">${esc(vd[1])}</p>${note(c)?`<p class="warn" style="margin:6px 0 0">${esc(note(c))}</p>`:''}</div></div>
-  ${c.v.length>1?`<label for="dv">Version</label><select id="dv" style="width:100%">${c.v.map(a=>`<option value="${esc(a[0])}">${esc(a[0])}, ${usd(a[1])}</option>`).join('')}</select>`:''}
+  ${c.v.length>1?`<label for="dv">Version</label><select id="dv" style="width:100%">${c.v.map(a=>`<option value="${esc(a[0])}" ${a[0]===v?'selected':''}>${esc(a[0])}, ${usd(a[1])}</option>`).join('')}</select>`:''}
   <dl id="dd"></dl><label for="dq">How many are you buying?</label><div class="step"><button type="button" data-n="-1" aria-label="One fewer">−</button><input id="dq" inputmode="numeric" value="1"><button type="button" data-n="1" aria-label="One more">+</button></div>
   <p id="dw" class="verdict" role="status"></p><div class="acts"><button type="button" id="dx">Close</button><button type="button" class="pri" id="dl"></button></div>
   ${admin()?`<fieldset><legend>Admin</legend><label for="ao">Buylist</label><select id="ao" style="width:100%"><option value="">Standard rules</option><option value="1" ${o?.listed===true?'selected':''}>Always on the list</option><option value="0" ${o?.listed===false?'selected':''}>Not wanted</option></select><div class="two"><div><label for="ac">Limit</label><input id="ac" inputmode="numeric" placeholder="Standard" value="${o?.cap??''}"></div><div><label for="an">Note</label><input id="an" maxlength="120" value="${esc(o?.note||'')}"></div></div><div class="acts"><button type="button" id="as">Save for everyone</button></div></fieldset>`:''}`;
   let stop='';
   const upd=()=>{const k=cap(c),l=left(c),p=mkt(c,v),n=parseInt($('#dq').value)||0,r=rateFor(c,sum(now(),val)+(p??0)*Math.max(1,n)),no=barred(c,v),ok=!no&&n>=1&&n<=200&&(l==null||n<=l);
     $('#dd').innerHTML=`<dt>Market price</dt><dd>${usd(p)}</dd>${no?'':`${r==null?'':`<dt class="mine">You get (${pct(r)}%)</dt><dd class="good mine">${usd(p==null?null:p*r/100)}</dd>`}<dt>${k==null?'Limit':'Left for the team'}</dt><dd>${k==null?'None':`${l} of ${k}`}</dd>`}`;
-    const w=$('#dw');w.className='verdict '+(stop||!ok?'bad':'');w.textContent=stop||(no?(isShiny(c)&&mkt(c)>10?'Baby shinies over $10 can\'t be added.':'Cards under $1 can\'t be added.'):n<1||n>200?'Enter between 1 and 200.':l===0?'All taken.':!ok?`Only ${l} left.`:l==null?'':`${l-n} left after this.`);
+    const w=$('#dw');w.className='verdict '+(stop||!ok?'bad':'');w.textContent=stop||(no?(lowMode()?'Not wanted: '+lowWhy(c,v)+'.':isShiny(c)&&mkt(c)>10?'Baby shinies over $10 can\'t be added.':'Cards under $1 can\'t be added.'):n<1||n>200?'Enter between 1 and 200.':l===0?'All taken.':!ok?`Only ${l} left.`:l==null?'':`${l-n} left after this.`);
     const b=$('#dl');b.disabled=!ok;b.textContent=no?'Not buying':vd[0]==='bad'?'Add anyway':'Lock it in'};
   d.oninput=e=>{stop='';if(e.target.id==='dv')v=e.target.value;if(['dv','dq'].includes(e.target.id))upd()};
   d.onclick=async e=>{
@@ -400,6 +421,7 @@ $('#view').addEventListener('click',async e=>{
     if(d.inv)return void await send(invite(d.inv,T.codes.find(x=>x.code===d.inv)?.rate!=null));
     if(b.id==='lk')return void await send(invite());
     if(d.kill){if(!sure(b,'Sure?'))return;await rpc('admin_set_code',{p_id:+d.kill,p_active:false});b.blur();return void await refresh()}
+    if(d.mode){b.disabled=true;await rpc('admin_set_mode',{p_mode:d.mode,p_cap:num('#lcap',0,9999)??35});b.blur();seg=null;setF='';await refresh();return say(d.mode==='low'?'The team now buys $0.90 to $10 cards.':'The team is back on the full buylist.')}
     if(b.id==='lim'){b.disabled=true;const opt=q=>$(q).value.trim()===''?null:num(q,0,9999);await rpc('admin_set_settings',{p_tiers:[0,1,2,3,4,5].filter(i=>$('#ta'+i)).map(i=>[i?num('#ta'+i,1,1e6):0,num('#tp'+i,0,100)]).filter(x=>x[0]!=null&&x[1]!=null).sort((x,y)=>x[0]-y[0]),p_shiny:num('#ts',0,100)??75,p_trainer:num('#lt',0,999)??3,p_high:num('#lh',0,999)??10,p_low:opt('#ll'),p_mid:opt('#lm'),p_half:num('#th',0,100)??70,p_trainer_rate:num('#tt',0,100)??80,p_v:num('#tv',0,100)??80,p_ceilings:Object.fromEntries(CEILINGS.map(([k])=>[k,num('#max-'+k,0,100)??82.5]))});b.blur();await refresh();return say('Saved for everyone.')}
     if(d.st){const from=d.st==='received'?'bought':'received',ids=T.buys.filter(x=>x.member===who&&x.status===from).map(x=>x.id);if(!sure(b,`Tap again: ${d.st} ${ids.length} ${ids.length===1?'buy':'buys'}`))return;b.disabled=true;await rpc('admin_set_status',{p_ids:ids,p_status:d.st});b.blur();return void await refresh()}
     if(b.id==='ps'||b.id==='pa'){const m=T.members.find(x=>x.id===who);let on=m.active;if(b.id==='pa'){if(!sure(b,'Tap again'))return;on=!on}b.disabled=true;await rpc('admin_set_member',{p_id:who,p_name:$('#pn').value,p_rate:num('#pr',0,100),p_active:on});b.blur();await refresh();return say('Saved.')}
@@ -417,7 +439,7 @@ const loaded=()=>{const s=$('#splash');if(!s||s.dataset.going)return;s.dataset.g
 (async()=>{
   try{
     const[a,b]=await Promise.all(['cards.json','catalog.json'].map(f=>fetch(f).then(r=>{if(!r.ok)throw r.status;return r.json()})));
-    for(const[p,n,no,g,r,k,v]of b.rows){const c={p,n,no,g:b.sets[g][0],old:b.sets[g][1],r:b.rar[r],k,v};c.q=(n+' '+no+' '+c.g).toLowerCase();byId.set(p,c)}
+    for(const[p,n,no,g,r,k,v]of b.rows){const c={p,n,no,g:b.sets[g][0],old:b.sets[g][1],ls:b.sets[g][2]===1,day:b.sets[g][3]||'',r:b.rar[r],k,v};c.q=(n+' '+no+' '+c.g).toLowerCase();byId.set(p,c)}
     for(const x of a.cards){const c=byId.get(x.p);if(c)Object.assign(c,x,{pic:true})}D=a;
   }catch{loaded();return say('The card list did not load. Reload the page.',true)}
   say('');const enter=()=>installed()?joinScreen():welcome();
