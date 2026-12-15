@@ -134,15 +134,19 @@ const nm=b=>{const c=byId.get(b.pid);return c?[c.n,c.no,setName(c.g)]:['Card '+b
 const pic=c=>c.im?`<span class="pic" style="background-image:url(img/s${c.im[0]}.jpg);background-position:${c.im[1]%5*25}% ${(c.im[1]/5|0)*100/3}%"></span>`:`<span class="pic"><img loading="lazy" alt="" src="https://tcgplayer-cdn.tcgplayer.com/product/${+c.p}_200w.jpg" onerror="this.remove()"></span>`;
 // One buylist row: picture, name and number, set, how many the team has and how many are left. Pay and market price on the right.
 const FIRE='<svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 2c.6 3.6 5.5 6 5.5 11.5a6 6 0 0 1-12 0c0-2.8 1.4-4.6 2.9-6 .2 1.9 1 3 2.2 3.4-.5-3.2.2-6.2 1.4-8.9z"/></svg>';
+// What you are short on (flagged by card or by set) and cards close to their limit get a badge.
+const needOf=c=>!!S?.need&&(S.need.cards.includes(c.p)||S.need.sets.includes(shelf(c))),anyNeed=()=>!!(S?.need?.cards.length||S?.need?.sets.length);
+const almost=(k,h)=>k!=null&&h<k&&k-h<=Math.max(2,Math.ceil(k*.15));
 function item(c,vd){
-  const h=have(c.p),k=cap(c),p=mkt(c,lowMode()?bestV(c):undefined),r=p==null?null:rateFor(c,TOTAL+p),out=k!=null&&h>=k,no=vd&&vd[0]!=='good';
-  const st=no?`<span class="st ${vd[0]}">${esc(vd[1])}</span>`:`<span class="st">${h?FIRE+h+' sold · ':''}${k==null?'No limit':out?'<b class="bad">Filled</b>':(k-h)+' left'}</span>`;
-  return `<button class="item${out?' full':''}" data-c="${c.p}">${pic(c)}<span class="it"><b class="nm">${esc(c.n)}${c.no&&!c.n.includes(c.no)?' · '+esc(c.no):''}</b><span class="set">${esc(shelf(c))}</span>${st}${note(c)?`<span class="st warn">${esc(note(c))}</span>`:''}</span><span class="rt">${no||r==null||!admin()?'':`<b class="pct mine">${pct(r)}%</b>`}<span class="price">${usd(p)}</span></span></button>`;
+  const h=have(c.p),k=cap(c),p=mkt(c,lowMode()?bestV(c):undefined),r=p==null?null:rateFor(c,TOTAL+p),out=k!=null&&h>=k,no=vd&&vd[0]!=='good',near=!no&&almost(k,h);
+  const st=no?`<span class="st ${vd[0]}">${esc(vd[1])}</span>`:`<span class="st${near?' warn':''}">${h?FIRE+h+' sold · ':''}${k==null?'No limit':out?'<b class="bad">Filled</b>':near?'almost filled':(k-h)+' left'}</span>`;
+  const bdg=no||out?'':needOf(c)?'<span class="bdg need">Need</span>':near?`<span class="bdg low">${k-h} left</span>`:'';
+  return `<button class="item${out?' full':''}" data-c="${c.p}">${pic(c)}<span class="it"><b class="nm">${esc(c.n)}${c.no&&!c.n.includes(c.no)?' · '+esc(c.no):''}${bdg}</b><span class="set">${esc(shelf(c))}</span>${st}${note(c)?`<span class="st warn">${esc(note(c))}</span>`:''}</span><span class="rt">${no||r==null||!admin()?'':`<b class="pct mine">${pct(r)}%</b>`}<span class="price">${usd(p)}</span></span></button>`;
 }
 function find(q){const w=q.toLowerCase().split(/\s+/).filter(Boolean),o=[];if(!w.length)return o;
   for(const c of byId.values())if(w.every(x=>c.q.includes(x)))o.push(c);
   const rank={good:0,warn:1,bad:2};return o.sort((a,b)=>listed(b)-listed(a)||rank[verdict(a)[0]]-rank[verdict(b)[0]]||(mkt(b)??0)-(mkt(a)??0)).slice(0,40)}
-let TOTAL=0,sort=store.get('sort','hot'),shown=60,LIST=[];
+let TOTAL=0,sort=store.get('sort','hot'),shown=60,LIST=[],needOnly=false;
 const VIEWS=['buy','scan','mine','rates','team','acct'];
 function draw(){
   if(!D||!me())return;TOTAL=sum(now(),val);document.body.dataset.v=view;
@@ -161,16 +165,18 @@ const SORTS=[['hot','Hot',FIRE],['best','Best %','',' class="mine adm"'],['down'
 function chips(names){
   if(document.activeElement?.id==='setF')return;
   $('#chips').innerHTML=`<label class="chip${setF?' on':''}"><span>${esc(setF||'All sets')}</span> ▾<select id="setF" aria-label="Set"><option value="">All sets</option>${names.map(n=>`<option ${n===setF?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`+
-    SORTS.map(([k,t,i,x])=>`<button data-sort="${k}"${x||''} aria-pressed="${sort===k}">${i}${t}</button>`).join('');
+    (anyNeed()?`<button id="needF" class="needc" aria-pressed="${needOnly}">Need more</button>`:'')+SORTS.map(([k,t,i,x])=>`<button data-sort="${k}"${x||''} aria-pressed="${sort===k}">${i}${t}</button>`).join('');
 }
 function drawBuy(V){
   const P=pool(),day=new Map();for(const c of P){const n=shelf(c),d=(c.day||'')+String(c.p).padStart(8,'0');if(!day.has(n)||d>day.get(n))day.set(n,d)}
   const names=[...day.keys()].sort((a,b)=>day.get(b).localeCompare(day.get(a)));   // newest sets first
   if(setF&&!names.includes(setF))setF='';chips(names);
-  const K=(setF?P.filter(c=>shelf(c)===setF):P).map(c=>{const p=mkt(c,lowMode()?bestV(c):undefined)??0;return[c,p,have(c.p),sort==='best'?rateFor(c,TOTAL+p)??0:0]});
+  if(!anyNeed())needOnly=false;
+  const K=(setF?P.filter(c=>shelf(c)===setF):P).filter(c=>!needOnly||needOf(c)).map(c=>{const p=mkt(c,lowMode()?bestV(c):undefined)??0;return[c,p,have(c.p)+(needOf(c)?1e6:0),sort==='best'?rateFor(c,TOTAL+p)??0:0]});
   const by=sort==='best'&&!admin()?'hot':sort;K.sort({hot:(a,b)=>b[2]-a[2]||b[1]-a[1],best:(a,b)=>b[3]-a[3]||b[1]-a[1],down:(a,b)=>b[1]-a[1],up:(a,b)=>a[1]-b[1]}[by]||((a,b)=>b[1]-a[1]));
   LIST=K.map(x=>x[0]);shown=Math.max(60,Math.min(shown,LIST.length));
-  V.innerHTML=`${live===false?'<p class="warn">No signal. Counts may be out of date.</p>':''}<div class="list">${LIST.slice(0,shown).map(c=>item(c)).join('')}</div>${tail()}`;
+  const ns=setF&&S.need?.sets.includes(setF);
+  V.innerHTML=`${live===false?'<p class="warn">No signal. Counts may be out of date.</p>':''}${admin()&&setF?`<div class="needbar"><span>Need more of ${esc(setF)}?</span><button class="sc" data-needset="${esc(setF)}" role="switch" aria-checked="${!!ns}" aria-label="Need more of ${esc(setF)}"><i></i></button></div>`:''}${needOnly&&!LIST.length?'<p class="note">Nothing flagged in this set.</p>':''}<div class="list">${LIST.slice(0,shown).map(c=>item(c)).join('')}</div>${tail()}`;
 }
 const tail=()=>LIST.length>shown?`<button class="more" id="more">Show more</button>`:`<p class="end">${LIST.length} ${LIST.length===1?'card':'cards'}</p>`;
 // Rows are added as you scroll, so a long list opens fast.
@@ -193,9 +199,16 @@ function drawRates(V){
   ${admin()?`<h2>Set rates <span class="aside">(random, low demand, but will take at lower %s)</span></h2>
   <ul class="rates">${li('Baby shinies, $1 to $10',R().shiny??75)}${li("Half art ex's",R().half??70)}${li('V, and VMAX up to $5',R().v??80)}${li('Trainers up to $10, except 30th Celebration',R().trainer_pay??80)}${CEILINGS.map(([k,n,why])=>li(`${n} (${why})`,upTo(ceil(k)))).join('')}</ul>`:''}</div>`;
 }
+// How far the list is from the next pay level, in dollars. Rates are not shown here.
+function meter(t){
+  if(admin()||me().rate!=null)return'';const T_=tiers();if(T_.length<2)return'';
+  const nx=T_.find(x=>x[0]>t),pv=[...T_].reverse().find(x=>x[0]<=t)?.[0]||0;
+  if(!nx)return`<div class="meter mine"><span class="lab">Top pay level</span><p>Every card on this list pays the most it can.</p></div>`;
+  return`<div class="meter mine"><div class="mh"><span class="lab">Next pay level</span><span class="lab good">${usd(nx[0]-t)} to go</span></div><div class="mbar"><i style="width:${Math.max(2,Math.min(100,(t-pv)/(nx[0]-pv)*100)).toFixed(1)}%"></i></div><div class="mh lab mute"><span>${bucks(pv||1)}</span><span>${bucks(nx[0])}</span></div><p>Bring <b>${usd(nx[0]-t)}</b> more in market value and every card after that pays more.</p></div>`;
+}
 function drawMine(V){
   const L=now();
-  V.innerHTML=`<h2 style="margin-top:0">My list</h2>`+(L.length?`<dl><dt>Cards</dt><dd>${sum(L,qty)}</dd><dt>Market value</dt><dd>${usd(sum(L,val))}</dd><dt class="mine">You get</dt><dd class="good mine">${usd(sum(L,owed))}</dd></dl>${payLine(sum(L,val))}${Q.length?`<p class="warn"><b>${Q.length} waiting for signal.</b> They're saved on this phone.</p>`:''}<div class="acts"><button class="pri" id="share">Share list</button><button id="copy">Copy for spreadsheet</button></div>${lineRows(L,1)}
+  V.innerHTML=`<h2 style="margin-top:0">My list</h2>${meter(sum(L,val))}`+(L.length?`<dl><dt>Cards</dt><dd>${sum(L,qty)}</dd><dt>Market value</dt><dd>${usd(sum(L,val))}</dd><dt class="mine">You get</dt><dd class="good mine">${usd(sum(L,owed))}</dd></dl>${payLine(sum(L,val))}${Q.length?`<p class="warn"><b>${Q.length} waiting for signal.</b> They're saved on this phone.</p>`:''}<div class="acts"><button class="pri" id="share">Share list</button><button id="copy">Copy for spreadsheet</button></div>${lineRows(L,1)}
   <h2>Recent buys</h2><ul class="lines">${L.sort((a,b)=>b.at-a.at).slice(0,100).map(b=>`<li><span>${b.qty} × ${esc(nm(b)[0])}<span class="sub">${new Date(b.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}${b.wait?' · waiting for signal':''}${b.over?' · <b class="bad">over the limit</b>':''}</span></span>${b.status==='bought'?`<button data-del="${esc(b.id)}">Remove</button>`:`<span class="tag good" style="justify-self:end">${ST[b.status]}</span>`}</li>`).join('')}</ul>`:'<p class="note">Nothing here yet. Scan or tap a card, choose how many, and it shows up here.</p>');
 }
 function drawAcct(V){
@@ -217,7 +230,16 @@ function drawTeam(V){
   const r=S.round.id,B=T.buys.filter(b=>b.round===r).map(b=>({...b,at:+new Date(b.at)})),my=me().rate,mem=new Map(T.members.map(m=>[m.id,m]));
   if(who){const m=mem.get(who);if(m)return drawPerson(V,m,T.buys.filter(b=>b.member===who).map(b=>({...b,at:+new Date(b.at)})))}
   const team=B.filter(b=>mem.get(b.member)?.role!=='admin'),over=B.filter(b=>b.over),codes=T.codes.filter(c=>c.active&&c.uses_left>0),s=T.settings;
-  V.innerHTML=`<h2 style="margin-top:0">${esc(S.round.name)}</h2><div class="stats"><span><span class="num">${sum(B,qty)}</span><small>cards, whole team</small></span><span><span class="num">${usd(sum(B,val))}</span><small>market value</small></span><span class="mine"><span class="num">${usd(sum(team.filter(b=>b.status!=='paid'),owed))}</span><small>you owe the team</small></span><span class="mine"><span class="num good">${usd(sum(B,b=>(b.m??0)*b.qty*(my??0)/100)-sum(team,owed))}</span><small>your cut</small></span></div>
+  // Profit for the round: what the outlet pays you, less team pay, expected rejects and shipping. All live from this round's buys.
+  const mk=sum(B,val),out=mk*(my??0)/100,pay=sum(team,owed),rej=out*(s.reject_pct??1.5)/100,ship=+(s.ship_cost??80),pr=out-pay-rej-ship,day=Date.now()-864e5;
+  const fill=Object.entries(S.counts||{}).map(([p,n])=>{const c=byId.get(+p),k=c&&cap(c);return c&&k?{c,n:+n,k}:null}).filter(Boolean).sort((a,b)=>b.n/b.k-a.n/a.k||b.n-a.n).slice(0,5);
+  const today=T.members.map(m=>{const a=B.filter(b=>b.member===m.id&&b.at>day);return{m,q:sum(a,qty),o:sum(a,owed)}}).filter(x=>x.q).sort((a,b)=>b.q-a.q);
+  V.innerHTML=`<h2 style="margin-top:0">${esc(S.round.name)}</h2>
+  <div class="cc mine"><span class="lab mute">Profit after costs, estimate</span><div class="ccbig ${pr<0?'bad':'good'}">${usd(pr)}</div><span class="lab mute">${mk?(pr/mk*100).toFixed(1)+'% of '+usd(mk)+' market':'Nothing bought yet this round'}</span>
+   <dl><dt>Outlet pays you (${pct(my??0)}%)</dt><dd>${usd(out)}</dd><dt>Team pay</dt><dd>${usd(-pay)}</dd><dt>Rejects (${pct(s.reject_pct??1.5)}%)</dt><dd>${usd(-rej)}</dd><dt>Shipping</dt><dd>${usd(-ship)}</dd></dl></div>
+  <div class="two cc2"><div class="cc"><span class="lab mute">Cash for Monday</span><b class="num">${usd(sum(team.filter(b=>b.status!=='paid'),owed))}</b></div><div class="cc"><span class="lab mute">Cards this round</span><b class="num">${sum(B,qty).toLocaleString()}</b></div></div>
+  ${fill.length?`<h3 class="lab cch">Filling fastest</h3>${fill.map(x=>{const f=x.n/x.k;return`<div class="heat"><span>${esc(x.c.n)}</span><span class="mbar"><i class="${f>=.85?'r':f>=.5?'y':''}" style="width:${Math.min(100,f*100).toFixed(0)}%"></i></span><span class="lab">${x.n}/${x.k}</span></div>`}).join('')}`:''}
+  ${today.length?`<h3 class="lab cch">Last 24 hours</h3>${today.map(x=>`<div class="heat"><span>${esc(x.m.name)}</span><span class="lab mute">${x.q} cards</span><b>${usd(x.o)}</b></div>`).join('')}`:''}
   ${over.length?`<p class="warn" style="margin:14px 0 0"><b>Bought over the limit without signal</b></p><ul class="lines">${over.map(b=>`<li><span>${b.qty} × ${esc(nm(b)[0])}<span class="sub">${esc(nm(b)[1])} · ${esc(mem.get(b.member)?.name)}</span></span><button data-del="${esc(b.id)}">Remove</button></li>`).join('')}</ul>`:''}
   <h2>People</h2>${T.members.map(m=>{const a=B.filter(b=>b.member===m.id);return `<button class="person" data-who="${esc(m.id)}"><span><b>${esc(m.name)}</b>${m.role==='admin'?' <span class="tag">You</span>':''}${m.active?'':' <span class="tag bad">No access</span>'}<span class="sub">${sum(a,qty)} cards, ${usd(sum(a,val))} market<span class="mine"> · ${m.rate==null?'standard pay':m.rate+'%'}</span></span></span><span class="num mine" style="font-size:22px">${usd(sum(a,owed))}</span></button>`}).join('')}
   <h2>Invite someone</h2><p class="note">Create a code for each person, then tap Send. The message has the link, their code and your rules. Each code works once.</p><div class="two"><div><label for="cl">Who is it for?</label><input id="cl" maxlength="40" autocomplete="off"></div><div><label for="cr">Own pay rate, %</label><input id="cr" inputmode="decimal" placeholder="Standard"></div></div><p class="sub" style="margin:6px 0 0">Leave the rate empty for standard pay.</p><div class="acts"><button class="pri" id="mk">Create invite</button><button id="lk">Share link only</button></div>
@@ -225,6 +247,7 @@ function drawTeam(V){
   <h2>What the team buys</h2><p class="note">Switch any time. Everything set up for the full buylist is kept.</p><div class="seg" role="group" aria-label="What the team buys"><button data-mode="full" aria-pressed="${s.mode!=='low'}">Full buylist</button><button data-mode="low" aria-pressed="${s.mode==='low'}">Low end</button></div>
   <div class="two"><div><label for="lcap">Limit, up to $${(+(s.low_split??5.5)).toFixed(2)}</label><input id="lcap" inputmode="numeric" value="${s.cap_lowmode??35}"></div><div><label for="lcap2">Limit, over $${(+(s.low_split??5.5)).toFixed(2)}</label><input id="lcap2" inputmode="numeric" value="${s.cap_lowmode_hi??20}"></div></div><p class="sub" style="margin:6px 0 0">${s.mode==='low'?`Low end is on: Sun & Moon and newer, ${LOWNAME()}: full arts, half art ex, V and GX, and baby shinies. Trainers must be Supporters. No items, tools, stadiums, 30th Celebration, reverse holos, stamps or special holos. Tap Low end again to save new limits.`:'Pay stays the same in both.'}</p>
   <h2>Limits${s.mode==='low'?' (full buylist)':''}</h2><p class="note">How many of each card the whole team can buy. Leave either of the first two empty for no limit. Cards under $1, all 30th Celebration cards and First Partners use the other limits.</p><div class="two"><div><label for="lm">$1 to $10</label><input id="lm" inputmode="numeric" placeholder="No limit" value="${s.cap_mid??''}"></div><div><label for="ll">Others under $${s.price_line}</label><input id="ll" inputmode="numeric" placeholder="No limit" value="${s.cap_low??''}"></div><div><label for="lh">$${s.price_line} and up</label><input id="lh" inputmode="numeric" value="${s.cap_high}"></div><div><label for="lt">Other trainers</label><input id="lt" inputmode="numeric" value="${s.cap_trainer}"></div></div><h2>Standard pay</h2><p class="note">Based on the market value someone brings in during a round. Each rate covers only the amount above its mark, so a $2,500 list is paid part at the first rate and part at the second. Use the empty row to add one, or clear a row to remove it.</p>${[...tiers(),null].slice(0,6).map((t,i)=>{return `<div class="two"><div><label for="ta${i}">From, $</label><input id="ta${i}" inputmode="decimal" ${i?'':'disabled'} value="${t?t[0]:''}"></div><div><label for="tp${i}">Pay, %</label><input id="tp${i}" inputmode="decimal" value="${t?t[1]:''}"></div></div>`}).join('')}<div class="two"><div><label for="ts">Baby shinies, %</label><input id="ts" inputmode="decimal" value="${s.shiny_rate}"></div><div><label for="th">Half art ex's, %</label><input id="th" inputmode="decimal" value="${s.half_rate}"></div><div><label for="tt">Trainers up to $10, %</label><input id="tt" inputmode="decimal" value="${s.trainer_rate}"></div><div><label for="tv">V, VMAX up to $5, %</label><input id="tv" inputmode="decimal" value="${s.v_rate}"></div>${CEILINGS.map(([k,n])=>`<div><label for="max-${k}">${n} max, %</label><input id="max-${k}" inputmode="decimal" value="${s.ceilings[k]}"></div>`).join('')}</div><div class="acts"><button class="pri" id="lim">Save</button></div>
+  <h2>Costs</h2><p class="note">Used for the profit estimate at the top. Nobody else sees them.</p><div class="two"><div><label for="cship">Shipping per round, $</label><input id="cship" inputmode="decimal" value="${s.ship_cost??80}"></div><div><label for="crej">Rejects, %</label><input id="crej" inputmode="decimal" value="${s.reject_pct??1.5}"></div></div><div class="acts"><button id="costs">Save costs</button></div>
   <h2>Finish this round</h2><p class="note">Starts everyone's counts from zero. Everything so far is kept in History.</p><div class="acts"><button id="tcopy">Copy team sheet</button><button id="nr">Start a new round</button></div>`;
 }
 function drawPerson(V,m,A){
@@ -245,7 +268,7 @@ function openCard(c){
   ${c.v.length>1?`<label for="dv">Version</label><select id="dv" style="width:100%">${c.v.map(a=>`<option value="${esc(a[0])}" ${a[0]===v?'selected':''}>${esc(a[0])}, ${usd(a[1])}</option>`).join('')}</select>`:''}
   <dl id="dd"></dl><label for="dq">How many are you buying?</label><div class="step"><button type="button" data-n="-1" aria-label="One fewer">−</button><input id="dq" inputmode="numeric" value="1"><button type="button" data-n="1" aria-label="One more">+</button></div>
   <p id="dw" class="verdict" role="status"></p><div class="acts"><button type="button" id="dx">Close</button><button type="button" class="pri" id="dl"></button></div>
-  ${admin()?`<fieldset><legend>Admin</legend><label for="ao">Buylist</label><select id="ao" style="width:100%"><option value="">Standard rules</option><option value="1" ${o?.listed===true?'selected':''}>Always on the list</option><option value="0" ${o?.listed===false?'selected':''}>Not wanted</option></select><div class="two"><div><label for="ac">Limit</label><input id="ac" inputmode="numeric" placeholder="Standard" value="${o?.cap??''}"></div><div><label for="an">Note</label><input id="an" maxlength="120" value="${esc(o?.note||'')}"></div></div><div class="acts"><button type="button" id="as">Save for everyone</button></div></fieldset>`:''}`;
+  ${admin()?`<fieldset><legend>Admin</legend><div class="needbar" style="margin:4px 0 0"><span>Need more of this card</span><button class="sc" id="aneed" type="button" role="switch" aria-checked="${!!S.need?.cards.includes(c.p)}" aria-label="Need more of this card"><i></i></button></div><label for="ao">Buylist</label><select id="ao" style="width:100%"><option value="">Standard rules</option><option value="1" ${o?.listed===true?'selected':''}>Always on the list</option><option value="0" ${o?.listed===false?'selected':''}>Not wanted</option></select><div class="two"><div><label for="ac">Limit</label><input id="ac" inputmode="numeric" placeholder="Standard" value="${o?.cap??''}"></div><div><label for="an">Note</label><input id="an" maxlength="120" value="${esc(o?.note||'')}"></div></div><div class="acts"><button type="button" id="as">Save for everyone</button></div></fieldset>`:''}`;
   let stop='';
   const upd=()=>{const k=cap(c),l=left(c),p=mkt(c,v),n=parseInt($('#dq').value)||0,r=rateFor(c,sum(now(),val)+(p??0)*Math.max(1,n)),no=barred(c,v),ok=!no&&n>=1&&n<=200&&(l==null||n<=l);
     $('#dd').innerHTML=`<dt>Market price</dt><dd>${usd(p)}</dd>${no?'':`${r==null?'':`<dt class="mine">You get${admin()?` (${pct(r)}%)`:''}</dt><dd class="good mine">${usd(p==null?null:p*r/100)}</dd>`}<dt>${k==null?'Limit':'Left for the team'}</dt><dd>${k==null?'None':`${l} of ${k}`}</dd>`}`;
@@ -255,6 +278,8 @@ function openCard(c){
   d.onclick=async e=>{
     const t=e.target;if(t===d||t.id==='dx')return d.close();
     if(t.dataset?.n){stop='';$('#dq').value=Math.max(1,(parseInt($('#dq').value)||0)+ +t.dataset.n);return upd()}
+    if(t.closest('#aneed')){const b=t.closest('#aneed'),on=b.getAttribute('aria-checked')!=='true';b.disabled=true;
+      try{await rpc('admin_set_need',{p_pid:c.p,p_need:on});b.setAttribute('aria-checked',on);await refresh()}catch(x){stop=why(x);upd()}b.disabled=false;return}
     if(t.id==='as'){t.disabled=true;const a=$('#ao').value,k=$('#ac').value.trim();
       try{await rpc('admin_set_card',{p_pid:c.p,p_listed:a===''?null:a==='1',p_cap:k===''?null:Math.max(0,parseInt(k)||0),p_note:$('#an').value});d.close();say('Saved for everyone.');await refresh()}catch(x){t.disabled=false;stop=why(x);upd()}return}
     if(t.id==='dl'){const n=parseInt($('#dq').value);t.disabled=true;t.textContent='Saving…';
@@ -445,7 +470,7 @@ addEventListener('touchmove',e=>{const t=e.touches[0],a=Math.abs(t.clientX-x),b=
 function go(v){view=v;who=null;if(v!=='buy')$('#q').value='';say('');shown=60;if(v!=='scan')camOff();draw();scrollTo(0,0);if(v==='team')refresh()}
 for(const v of VIEWS)$('#nav-'+v).onclick=()=>{if(v==='buy'&&view==='buy'&&!$('#q').value)setF='';go(v)};       // tapping Buylist again closes the open set
 $('#q').oninput=()=>{view='buy';shown=60;say('');draw()};
-$('#chips').onclick=e=>{const b=e.target.closest('[data-sort]');if(!b)return;sort=b.dataset.sort;store.set('sort',sort);shown=60;draw();scrollTo(0,0)};
+$('#chips').onclick=e=>{if(e.target.closest('#needF')){needOnly=!needOnly;shown=60;draw();return scrollTo(0,0)}const b=e.target.closest('[data-sort]');if(!b)return;sort=b.dataset.sort;store.set('sort',sort);shown=60;draw();scrollTo(0,0)};
 $('#chips').onchange=e=>{if(e.target.id==='setF'){e.target.blur();openSet(e.target.value)}};
 $('#photo').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)scan(f)};
 const sure=(b,t)=>{if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent=t;return false};
@@ -472,6 +497,8 @@ $('#view').addEventListener('click',async e=>{
     if(b.id==='alOff'){b.disabled=true;await alertsOff();b.blur();draw();return say('Card alerts are off.')}
     if(b.id==='out'){if(Q.length)return say('Some buys are still waiting for signal. Sync before signing out.',true);if(!sure(b,'Tap again to sign out'))return;if(store.get('alerts'))await alertsOff();session=null;S=null;T=null;store.del('session');store.del('team');return joinScreen('',true)}
     if(!admin())return;
+    if(d.needset!=null){const on=b.getAttribute('aria-checked')!=='true';b.disabled=true;await rpc('admin_set_need',{p_set:d.needset,p_need:on});await refresh();return say(on?`Need more: ${d.needset} is flagged for the team.`:`${d.needset} is no longer flagged.`)}
+    if(b.id==='costs'){b.disabled=true;await rpc('admin_set_costs',{p_ship:num('#cship',0,100000)??80,p_reject:num('#crej',0,100)??1.5});b.blur();await refresh();return say('Saved.')}
     if(d.who){who=d.who;draw();return scrollTo(0,0)}
     if(b.id==='back'){who=null;draw();return scrollTo(0,0)}
     if(b.id==='mk'){b.disabled=true;const l=$('#cl').value,r=await rpc('admin_create_code',{p_label:l,p_rate:num('#cr',0,100)});b.blur();await refresh();return say(`Invite ready${l?' for '+l:''}. Tap Send next to ${r.code.slice(0,4)} ${r.code.slice(4)}.`)}
