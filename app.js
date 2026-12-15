@@ -189,8 +189,8 @@ function drawRates(V){
     li=(a,p,on)=>`<li${on?' class="on"':''}><span>${a}${on?'<span class="sub">Your list is here</span>':''}</span><span class="num">${p}%</span></li>`;
   V.innerHTML=`<div class="mine"><h2 style="margin-top:0">${admin()?'Team rates':'Your rates'}${fixed?'':` <span class="aside">(up to ${Math.max(...T_.map(x=>x[1]))}%)</span>`}</h2><p class="note">Percent of market price. ${fixed?'':'Each rate covers that part of the list.'}</p>
   <ul class="rates">${fixed?li('Your list',me().rate):T_.map((x,i)=>li(!T_[1]?'Any list':T_[i+1]?`${bucks(x[0]||1)} - ${bucks(T_[i+1][0])}`:`${bucks(x[0])}+`,x[1],x===at)).join('')}</ul>
-  <h2>Set rates <span class="aside">(random, low demand, but will take at lower %s)</span></h2>
-  <ul class="rates">${li('Baby shinies, $1 to $10',R().shiny??75)}${li("Half art ex's",R().half??70)}${li('V, and VMAX up to $5',R().v??80)}${li('Trainers up to $10, except 30th Celebration',R().trainer_pay??80)}${CEILINGS.map(([k,n,why])=>li(`${n} (${why})`,upTo(ceil(k)))).join('')}</ul></div>`;
+  ${admin()?`<h2>Set rates <span class="aside">(random, low demand, but will take at lower %s)</span></h2>
+  <ul class="rates">${li('Baby shinies, $1 to $10',R().shiny??75)}${li("Half art ex's",R().half??70)}${li('V, and VMAX up to $5',R().v??80)}${li('Trainers up to $10, except 30th Celebration',R().trainer_pay??80)}${CEILINGS.map(([k,n,why])=>li(`${n} (${why})`,upTo(ceil(k)))).join('')}</ul>`:''}</div>`;
 }
 function drawMine(V){
   const L=now();
@@ -286,7 +286,7 @@ const camOff=()=>{cam?.s?.getTracks().forEach(t=>t.stop());cam=null};
 const HAND='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0-.5a1.5 1.5 0 0 1 3 0V11m0-.5a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.6-2.2L4.2 15a1.5 1.5 0 0 1 2.3-1.9L9 15.5"/></svg>';
 function drawScan(V){
   if(!$('#cam')){V.innerHTML=`<div id="cam"><video playsinline muted autoplay></video><div class="f"><i></i><i></i><i></i><i></i></div><div class="tap">${HAND}<b id="tip" role="status">${READY}</b></div><span class="lang">Pokémon · English</span></div>
-    <div class="tray"><div class="trh"><button class="lnk" id="sclear">Clear</button><button class="lnk" id="spic">Use a photo</button></div><div id="tray"></div></div>`;camOn()}
+    <div class="tray"><div class="trh"><button class="lnk" id="sclear">Clear</button></div><div id="tray"></div></div>`;camOn()}
   drawTray();
 }
 function drawTray(){const t=$('#tray');if(!t)return;$('#cam')?.classList.toggle('used',scans.length>0);
@@ -458,7 +458,6 @@ $('#view').addEventListener('click',async e=>{
   try{
     if(b.id==='more')return more();
     if(b.id==='sclear'){scans=[];return drawTray()}
-    if(b.id==='spic')return $('#photo').click();
     if(b.id==='sc'){hide(!document.body.classList.contains('scalp'));return}
     if(b.id==='help')return intro();
     if(d.go)return go(d.go);
