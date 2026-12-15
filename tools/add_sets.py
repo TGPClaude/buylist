@@ -57,7 +57,7 @@ for g, prods, prices in got:
         if i in have or 'Number' not in e or FOREIGN.search(p['name'] + ' ' + g['name']): continue
         n = re.sub(r' - [A-Z]*\d+[a-z]?/[A-Z]*\d+', '', p['name']).replace('  ', ' ').strip()
         v = sorted(pr.get(i, []), key=lambda a: (a[1] is None, ['Holofoil', 'Normal', 'Reverse Holofoil'].index(a[0]) if a[0] in ('Holofoil', 'Normal', 'Reverse Holofoil') else 9))
-        new.append(dict(g=g, i=i, n=n, no=e['Number'], r=e.get('Rarity', ''), k=kind(e), v=v, img=p.get('imageUrl')))
+        new.append(dict(g=g, i=i, n=n, no=e['Number'], r=e.get('Rarity', ''), k=kind(e), v=v, img=p.get('imageUrl'), st='Stadium' in e.get('Card Type', '')))
 by = {}
 for c in new: by.setdefault(c['g']['name'], []).append(c)
 print('cards to add:', len(new))
@@ -76,7 +76,7 @@ for c in new:
     s = c['g']['name']
     if s not in setidx: setidx[s] = len(K['sets']); K['sets'].append([s, 0, 0 if NOSET.search(s) else 1, c['g']['publishedOn'][:10]])
     if c['r'] not in K['rar']: K['rar'].append(c['r'])
-    K['rows'].append([c['i'], c['n'], c['no'], setidx[s], K['rar'].index(c['r']), c['k'], c['v']])
+    K['rows'].append([c['i'], c['n'], c['no'], setidx[s], K['rar'].index(c['r']), c['k'], c['v']] + ([1] if c['st'] else []))   # 1 marks a stadium
 ids = [i for i in V if V[i] is not None]
 if ids:
     Pj = np.stack([V[i] for i in ids]) @ B; Pj /= np.linalg.norm(Pj, axis=1, keepdims=True)
