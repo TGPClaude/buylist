@@ -27,10 +27,10 @@ const rpc=async(f,b={})=>http('/rest/v1/rpc/'+f,b,await token());
 
 /* ---------- state: last known copy, plus buys waiting for signal ---------- */
 let D=null,byId=new Map(),S=store.get('team',null),Q=store.get('queue',[]),T=null,ov=new Map();
-let view='buy',seg=null,setF='',hits=null,who=null,live=null;       // live: null until the first try, then whether the last one got through
+let view='buy',seg=null,setF='',who=null,live=null,POOL=null,lastK='';       // live: null until the first try, then whether the last one got through
 const me=()=>S?.me,admin=()=>me()?.role==='admin';
-function take(s){S=s;ov=new Map((s.changes||[]).map(o=>[o.pid,o]));store.set('team',s);const m=me();
-  document.body.classList.toggle('out',!m);document.body.classList.toggle('admin',admin());document.body.classList.toggle('own',!!m);$('#scT').textContent=admin()?'Scalper mode':'Hide pay'}
+function take(s){S=s;POOL=null;ov=new Map((s.changes||[]).map(o=>[o.pid,o]));store.set('team',s);const m=me();
+  document.body.classList.toggle('out',!m);document.body.classList.toggle('admin',admin());document.body.classList.toggle('own',!!m)}
 async function flush(){
   for(const b of[...Q]){
     try{await rpc('add_buy',{p_id:b.id,p_pid:b.pid,p_variant:b.v,p_qty:b.qty,p_offline:true,p_at:new Date(b.at).toISOString()})}
@@ -46,7 +46,7 @@ const sync=()=>syncing??=(async()=>{
   finally{syncing=null}
 })();
 const calm=()=>!document.querySelector('dialog[open]')&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName);
-async function refresh(){await sync();if(me()&&calm()){hits?showHits():draw()}else drawBar()}
+async function refresh(){await sync();if(!me())return;const k=JSON.stringify([S.counts,S.round?.id,S.rules,S.changes,S.buys?.length,Q.length,live]);if(view!=='team'&&k===lastK)return drawBar();if(calm()){lastK=k;draw()}else drawBar()}
 
 /* ---------- rules ---------- */
 const mkt=(c,v)=>{const x=(v&&c.v.find(a=>a[0]===v))||c.v[0];return x?x[1]:null};
@@ -131,46 +131,50 @@ const nm=b=>{const c=byId.get(b.pid);return c?[c.n,c.no,setName(c.g)]:['Card '+b
 
 /* ---------- drawing ---------- */
 const pic=c=>c.im?`<span class="pic" style="background-image:url(img/s${c.im[0]}.jpg);background-position:${c.im[1]%5*25}% ${(c.im[1]/5|0)*100/3}%"></span>`:`<span class="pic"><img loading="lazy" alt="" src="https://tcgplayer-cdn.tcgplayer.com/product/${+c.p}_200w.jpg" onerror="this.remove()"></span>`;
-function tile(c){
-  const h=have(c.p),k=cap(c),p=mkt(c,lowMode()?bestV(c):undefined),n=Math.min(k??0,10),r=rateFor(c,TOTAL+(p??0));
-  return `<button class="card ${k!=null&&h>=k?'full':''}" data-c="${c.p}">${pic(c)}<b>${esc(c.n)}</b><span class="sub">${esc(c.no)} · ${esc(setName(c.g))}</span><span class="pr"><span class="num">${usd(p)}</span><span class="pay mine">${p==null||r==null?'':'you get '+usd(p*r/100)}</span></span>${k==null?`<span class="left good">No limit</span>`:`<span class="pips" aria-hidden="true">${Array.from({length:n},(_,i)=>`<i class="${i<Math.ceil(h/k*n)?'on':''}"></i>`).join('')}</span><span class="left">${h>=k?'All taken':`${k-h} left`}</span>`}${note(c)?`<span class="sub warn">${esc(note(c))}</span>`:''}</button>`;
+// One buylist row: picture, name and number, set, how many the team has and how many are left. Pay and market price on the right.
+const FIRE='<svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 2c.6 3.6 5.5 6 5.5 11.5a6 6 0 0 1-12 0c0-2.8 1.4-4.6 2.9-6 .2 1.9 1 3 2.2 3.4-.5-3.2.2-6.2 1.4-8.9z"/></svg>';
+function item(c,vd){
+  const h=have(c.p),k=cap(c),p=mkt(c,lowMode()?bestV(c):undefined),r=p==null?null:rateFor(c,TOTAL+p),out=k!=null&&h>=k,no=vd&&vd[0]!=='good';
+  const st=no?`<span class="st ${vd[0]}">${esc(vd[1])}</span>`:`<span class="st">${h?FIRE+h+' sold · ':''}${k==null?'No limit':out?'<b class="bad">Filled</b>':(k-h)+' left'}</span>`;
+  return `<button class="item${out?' full':''}" data-c="${c.p}">${pic(c)}<span class="it"><b class="nm">${esc(c.n)}${c.no&&!c.n.includes(c.no)?' · '+esc(c.no):''}</b><span class="set">${esc(shelf(c))}</span>${st}${note(c)?`<span class="st warn">${esc(note(c))}</span>`:''}</span><span class="rt">${no||r==null?'':`<b class="pct mine">${pct(r)}%</b>`}<span class="price">${usd(p)}</span></span></button>`;
 }
-const row=c=>{const v=verdict(c);return `<button class="hit" data-c="${c.p}"><span><b>${esc(c.n)}</b><span class="sub">${esc(c.no)} · ${esc(setName(c.g))}</span><span class="${v[0]}" style="font-size:14px">${esc(v[1])}</span></span><span class="num" style="font-size:20px">${usd(mkt(c))}</span></button>`};
 function find(q){const w=q.toLowerCase().split(/\s+/).filter(Boolean),o=[];if(!w.length)return o;
   for(const c of byId.values())if(w.every(x=>c.q.includes(x)))o.push(c);
   const rank={good:0,warn:1,bad:2};return o.sort((a,b)=>listed(b)-listed(a)||rank[verdict(a)[0]]-rank[verdict(b)[0]]||(mkt(b)??0)-(mkt(a)??0)).slice(0,40)}
-let TOTAL=0;
+let TOTAL=0,sort=store.get('sort','hot'),shown=60,LIST=[];
+const VIEWS=['buy','scan','mine','rates','team','acct'];
 function draw(){
-  if(!D||!me())return;TOTAL=sum(now(),val);seg??=admin()?'high':'low';
-  for(const v of['buy','mine','rates','past','team']){const b=$('#nav-'+v);view===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}
+  if(!D||!me())return;TOTAL=sum(now(),val);document.body.dataset.v=view;
+  for(const v of VIEWS){const b=$('#nav-'+v),on=view===v||v==='acct'&&(view==='past'||view==='rates'&&admin());on?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}
+  if(view!=='scan')camOff();
   const V=$('#view'),q=$('#q').value.trim();
-  if(view==='buy'&&q){const r=find(q);V.innerHTML=r.length?r.map(row).join(''):'<p class="note">No card found. Try just the name, or just the number, such as 116/086.</p>'}
-  else({buy:drawBuy,mine:drawMine,rates:drawRates,past:drawPast,team:drawTeam})[view](V);
+  if(view==='buy'&&q){chips([]);const r=find(q);LIST=[];V.innerHTML=r.length?`<div class="list">${r.map(c=>item(c,verdict(c))).join('')}</div>`:'<p class="note">No card found. Try just the name, or just the number, such as 116/086.</p>'}
+  else({buy:drawBuy,scan:drawScan,mine:drawMine,rates:drawRates,past:drawPast,team:drawTeam,acct:drawAcct})[view](V);
   drawBar();
 }
 // Opening a set remembers the spot in the full list, so going back lands in the same place.
-let spot=0;const openSet=n=>{if(!setF)spot=scrollY;setF=n;draw();scrollTo(0,n?0:spot)};
-// In $0.90 to $10 mode the buylist is every wanted card, newest sets first.
-function drawLow(V){
-  const pool=[...byId.values()].filter(lowOk),day=new Map();for(const c of pool){const n=shelf(c);if(!day.has(n)||c.day>day.get(n))day.set(n,c.day)}
-  const names=[...day.keys()].sort((a,b)=>day.get(b).localeCompare(day.get(a))||a.localeCompare(b));   // newest release first; sets with no real date go last
-  if(setF&&!names.includes(setF))setF='';const show=setF?[setF]:names,lim=setF?999:4;
-  V.innerHTML=`${live===false?'<p class="warn" style="margin:0 0 12px"><b>No signal. Counts may be out of date.</b></p>':''}
-  <div class="filters">${setF?'<button id="allS">← All sets</button>':''}<select id="setF" aria-label="Set"><option value="">All sets</option>${names.map(n=>`<option ${n===setF?'selected':''}>${esc(n)}</option>`).join('')}</select></div>`+
-  show.map(n=>{const a=pool.filter(c=>shelf(c)===n).sort((x,y)=>(mkt(y,bestV(y))??0)-(mkt(x,bestV(x))??0));return `<h2>${esc(n)}</h2><div class="grid">${a.slice(0,lim).map(tile).join('')}</div>${a.length>lim?`<button class="more" data-set="${esc(n)}">All ${a.length} from ${esc(n)}</button>`:''}`}).join('');
+let spot=0;const openSet=n=>{if(!setF)spot=scrollY;setF=n;shown=60;draw();scrollTo(0,n?0:spot)};
+// Every card on the buylist in one list. Hot is what the team is buying most; ties go to the higher price.
+const pool=()=>POOL??=[...byId.values()].filter(lowMode()?lowOk:c=>high(c)&&listed(c)||low(c));
+const SORTS=[['hot','Hot',FIRE],['best','Best %','',' class="mine"'],['down','Price','↓'],['up','Price','↑']];
+function chips(names){
+  if(document.activeElement?.id==='setF')return;
+  $('#chips').innerHTML=`<label class="chip${setF?' on':''}"><span>${esc(setF||'All sets')}</span> ▾<select id="setF" aria-label="Set"><option value="">All sets</option>${names.map(n=>`<option ${n===setF?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`+
+    SORTS.map(([k,t,i,x])=>`<button data-sort="${k}"${x||''} aria-pressed="${sort===k}">${i}${t}</button>`).join('');
 }
 function drawBuy(V){
-  if(lowMode())return drawLow(V);
-  const L=R().line,isLow=seg==='low',pool=[...byId.values()].filter(isLow?low:c=>high(c)&&listed(c)),
-    of=c=>isLow?shelf(c):c.s||setName(c.g),names=[...new Set(pool.map(of))],order=isLow?null:D.sections.map(s=>s.n);
-  order?names.sort((a,b)=>(order.indexOf(a)+1||99)-(order.indexOf(b)+1||99)):names.sort((a,b)=>newest(b,pool)-newest(a,pool));
-  if(setF&&!names.includes(setF))setF='';
-  const show=setF?[setF]:names,lim=isLow&&!setF?4:999;
-  V.innerHTML=`<div class="seg" role="group" aria-label="Price"><button data-seg="low" aria-pressed="${isLow}">Under $${L}</button><button data-seg="high" aria-pressed="${!isLow}">$${L} and up</button></div>
-  ${live===false?'<p class="warn" style="margin:0 0 12px"><b>No signal. Counts may be out of date.</b></p>':''}
-  <div class="filters">${setF?'<button id="allS">← All sets</button>':''}<select id="setF" aria-label="Set"><option value="">All sets</option>${names.map(n=>`<option ${n===setF?'selected':''}>${esc(n)}</option>`).join('')}</select></div>`+
-  show.map(n=>{const a=pool.filter(c=>of(c)===n).sort((x,y)=>(mkt(y)??0)-(mkt(x)??0)),s=D.sections.find(s=>s.n===n);return `<h2>${esc(n)}</h2>${s?.note&&!isLow?`<p class="note">${esc(s.note)}</p>`:''}<div class="grid">${a.slice(0,lim).map(tile).join('')}</div>${a.length>lim?`<button class="more" data-set="${esc(n)}">All ${a.length} from ${esc(n)}</button>`:''}`}).join('');
+  const P=pool(),day=new Map();for(const c of P){const n=shelf(c),d=(c.day||'')+String(c.p).padStart(8,'0');if(!day.has(n)||d>day.get(n))day.set(n,d)}
+  const names=[...day.keys()].sort((a,b)=>day.get(b).localeCompare(day.get(a)));   // newest sets first
+  if(setF&&!names.includes(setF))setF='';chips(names);
+  const K=(setF?P.filter(c=>shelf(c)===setF):P).map(c=>{const p=mkt(c,lowMode()?bestV(c):undefined)??0;return[c,p,have(c.p),sort==='best'?rateFor(c,TOTAL+p)??0:0]});
+  K.sort({hot:(a,b)=>b[2]-a[2]||b[1]-a[1],best:(a,b)=>b[3]-a[3]||b[1]-a[1],down:(a,b)=>b[1]-a[1],up:(a,b)=>a[1]-b[1]}[sort]||((a,b)=>b[1]-a[1]));
+  LIST=K.map(x=>x[0]);shown=Math.max(60,Math.min(shown,LIST.length));
+  V.innerHTML=`${live===false?'<p class="warn">No signal. Counts may be out of date.</p>':''}<div class="list">${LIST.slice(0,shown).map(c=>item(c)).join('')}</div>${tail()}`;
 }
+const tail=()=>LIST.length>shown?`<button class="more" id="more">Show more</button>`:`<p class="end">${LIST.length} ${LIST.length===1?'card':'cards'}</p>`;
+// Rows are added as you scroll, so a long list opens fast.
+function more(){const m=$('#more');if(!m)return;const a=LIST.slice(shown,shown+60);shown+=a.length;$('.list').insertAdjacentHTML('beforeend',a.map(c=>item(c)).join(''));m.outerHTML=tail()}
+addEventListener('scroll',()=>{if(view==='buy'&&innerHeight+scrollY>document.documentElement.scrollHeight-900)more()},{passive:true});
 const shelf=c=>partner(c.p)?'First Partners':setName(c.g);
 const age=new Map();const newest=(n,pool)=>{if(!age.has(n))age.set(n,Math.max(...pool.filter(c=>shelf(c)===n).map(c=>c.p)));return age.get(n)};
 const ST={bought:'To hand in',received:'Received',paid:'Paid'};
@@ -191,14 +195,20 @@ function drawRates(V){
 function drawMine(V){
   const L=now();
   V.innerHTML=`<h2 style="margin-top:0">My list</h2>`+(L.length?`<dl><dt>Cards</dt><dd>${sum(L,qty)}</dd><dt>Market value</dt><dd>${usd(sum(L,val))}</dd><dt class="mine">You get</dt><dd class="good mine">${usd(sum(L,owed))}</dd></dl>${payLine(sum(L,val))}${Q.length?`<p class="warn"><b>${Q.length} waiting for signal.</b> They're saved on this phone.</p>`:''}<div class="acts"><button class="pri" id="share">Share list</button><button id="copy">Copy for spreadsheet</button></div>${lineRows(L,1)}
-  <h2>Recent buys</h2><ul class="lines">${L.sort((a,b)=>b.at-a.at).slice(0,100).map(b=>`<li><span>${b.qty} × ${esc(nm(b)[0])}<span class="sub">${new Date(b.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}${b.wait?' · waiting for signal':''}${b.over?' · <b class="bad">over the limit</b>':''}</span></span>${b.status==='bought'?`<button data-del="${esc(b.id)}">Remove</button>`:`<span class="tag good" style="justify-self:end">${ST[b.status]}</span>`}</li>`).join('')}</ul>`:'<p class="note">Nothing here yet. Scan or tap a card, choose how many, and it shows up here.</p>')+
-  `<h2>Account</h2><p class="note">Signed in as ${esc(me().name)}. TCGplayer market prices from ${esc(D.asOf)}. <span id="off"><span>${window.offlineNote?.()||''}</span></span></p>${admin()?'<button id="out">Sign out</button>':''}${alertsBox()}`;
+  <h2>Recent buys</h2><ul class="lines">${L.sort((a,b)=>b.at-a.at).slice(0,100).map(b=>`<li><span>${b.qty} × ${esc(nm(b)[0])}<span class="sub">${new Date(b.at).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}${b.wait?' · waiting for signal':''}${b.over?' · <b class="bad">over the limit</b>':''}</span></span>${b.status==='bought'?`<button data-del="${esc(b.id)}">Remove</button>`:`<span class="tag good" style="justify-self:end">${ST[b.status]}</span>`}</li>`).join('')}</ul>`:'<p class="note">Nothing here yet. Scan or tap a card, choose how many, and it shows up here.</p>');
+}
+function drawAcct(V){
+  const off=document.body.classList.contains('scalp');
+  V.innerHTML=`<h2 class="pg">Account</h2><p class="note">Signed in as <b>${esc(me().name)}</b>.</p>
+  <ul class="menu"><li><button class="sc" id="sc" role="switch" aria-checked="${off}"><span>${admin()?'Scalper mode':'Hide pay'}<small>Hides pay on this phone, for when people can see your screen.</small></span><i></i></button></li>
+  ${admin()?'<li><button data-go="rates">Team rates</button></li>':''}<li><button data-go="past">History</button></li><li><button id="help">How it works</button></li></ul>
+  ${alertsBox()}<p class="note">TCGplayer market prices from ${esc(D.asOf)}. <span id="off"><span>${window.offlineNote?.()||''}</span></span></p>${admin()?'<button id="out">Sign out</button>':''}`;
 }
 function drawPast(V){
   const L=mine().filter(b=>b.round!==S.round?.id),by=[...new Set(L.map(b=>b.round))].sort((a,b)=>b-a);
   V.innerHTML='<h2 style="margin-top:0">History</h2>'+(by.length?by.map(r=>{const a=L.filter(b=>b.round===r),st=['bought','received','paid'].filter(s=>a.some(b=>b.status===s));return `<details><summary>${new Date(Math.max(...a.map(b=>b.at))).toLocaleDateString([],{month:'short',day:'numeric',year:'numeric'})}: ${sum(a,qty)} cards<span class="mine">, ${usd(sum(a,owed))}</span> <span class="tag">${st.map(s=>ST[s]).join(', ')}</span></summary>${lineRows(a,1)}</details>`}).join(''):'<p class="note">Finished rounds are kept here.</p>');
 }
-function drawBar(){if(!me())return;const L=now();$('#bar').innerHTML=`<span><span class="num">${sum(L,qty)}</span><small>my cards</small></span><span><span class="num">${usd(sum(L,val))}</span><small>market</small></span><span class="mine"><span class="num good">${usd(sum(L,owed))}</span><small>you get</small></span>${view==='mine'?'':'<button data-go="mine">My list</button>'}`}
+function drawBar(){if(!me())return;const n=sum(now(),qty);$('#bar').textContent=n>999?'999+':n||''}
 
 /* ---------- team: only the admin account gets any of this from the database ---------- */
 function drawTeam(V){
@@ -249,24 +259,65 @@ function openCard(c){
     if(t.id==='dl'){const n=parseInt($('#dq').value);t.disabled=true;t.textContent='Saving…';
       const b={id:uid(),pid:c.p,v,qty:n,at:Date.now()};
       try{await rpc('add_buy',{p_id:b.id,p_pid:b.pid,p_variant:v,p_qty:n});S.counts[c.p]=(+S.counts[c.p]||0)+n;d.close();say(`Locked in ${n} × ${c.n}.`);refresh()}
-      catch(x){if(x.code==='offline'){Q.push(b);store.set('queue',Q);live=false;d.close();say(`No signal. ${n} × ${c.n} is saved on this phone and will sync later.`);hits?showHits():draw();return}
+      catch(x){if(x.code==='offline'){Q.push(b);store.set('queue',Q);live=false;d.close();say(`No signal. ${n} × ${c.n} is saved on this phone and will sync later.`);draw();return}
         stop=why(x);await sync();upd()}}
   };
   upd();d.showModal();
 }
-$('#dlg').addEventListener('close',()=>{if(hits)showHits();else if(me())draw()});
+$('#dlg').addEventListener('close',()=>{if(me())draw()});
 
 /* ---------- photo: compare the picture itself, on this device ---------- */
 let matcher=null;
 const loadMatcher=()=>matcher??=fetch('prints.json?v=fb6bd053de').then(r=>{if(!r.ok)throw r.status;return r.json()}).then(j=>Matcher(j)).catch(e=>{matcher=null;throw e});
-async function scan(f){go('buy');say('Matching your photo…');
-  try{const[m,b]=await Promise.all([loadMatcher(),createImageBitmap(f)]);await new Promise(r=>setTimeout(r,30));hits=m.find(b);b.close?.();showHits()}catch{say('That photo could not be matched. Try again, or search by name.',true)}}
-function showHits(){
-  const L=hits.map(h=>[byId.get(h.pid),h.score]).filter(x=>x[0]),sure=L.length&&L[0][1]>=SURE,n=sure?L.filter(x=>x[1]>L[0][1]-.05).slice(0,4).length:4;
-  if(!sure)say('Not sure about this one. Fill the frame with one card and avoid glare.',true);
-  $('#view').innerHTML=L.length?`<h2 style="margin-top:0">${!sure?'Closest cards':n>1?'Same art, more than one printing':'Best match'}</h2>${sure&&n>1?'<p class="warn"><b>Match the number and any stamp before you buy.</b></p>':''}<p class="note">English cards only. Check the number on the card matches.</p><div class="grid">${L.slice(0,n).map(x=>tile(x[0])).join('')}</div>${sure&&L.length>n?`<h2>Not it?</h2>${L.slice(n,n+4).map(x=>row(x[0])).join('')}`:''}`:'';drawBar();
+// A photo from the camera roll or the phone's camera app, when the live camera can't be used.
+async function scan(f){go('scan');say('Matching your photo…');
+  try{const[m,b]=await Promise.all([loadMatcher(),createImageBitmap(f)]);await new Promise(r=>setTimeout(r,30));const h=m.find(b);b.close?.();say('');found(h)||say('Not sure about this one. Fill the frame with one card and avoid glare.',true)}catch{say('That photo could not be matched. Try again, or search by name.',true)}}
+// A match goes to the top of the tray. Cards that share the same art come together, so the right printing can be picked.
+function found(h){
+  const L=h.filter(x=>byId.has(x.pid));if(!(L[0]?.score>=SURE))return false;
+  const pids=L.filter(x=>x.score>L[0].score-.05).slice(0,4).map(x=>x.pid);
+  scans=[{pids,at:Date.now()},...scans.filter(x=>x.pids.join()!==pids.join())].slice(0,30);navigator.vibrate?.(40);drawTray();return true;
 }
-window.APP={loadMatcher,openCard,byId,SURE,show(h){go('buy');hits=h;showHits()}};
+
+/* ---------- Scan tab: live camera on top, scanned cards below ---------- */
+let scans=[],cam=null;
+const READY='Tap here to scan',tip=t=>{const e=$('#tip');if(e)e.textContent=t},nap=t=>new Promise(r=>setTimeout(r,t));
+const camOff=()=>{cam?.s?.getTracks().forEach(t=>t.stop());cam=null};
+const HAND='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0-.5a1.5 1.5 0 0 1 3 0V11m0-.5a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.6-2.2L4.2 15a1.5 1.5 0 0 1 2.3-1.9L9 15.5"/></svg>';
+function drawScan(V){
+  if(!$('#cam')){V.innerHTML=`<div id="cam"><video playsinline muted autoplay></video><div class="f"><i></i><i></i><i></i><i></i></div><div class="tap">${HAND}<b id="tip" role="status">${READY}</b></div><span class="lang">Pokémon · English</span></div>
+    <div class="tray"><div class="trh"><button class="lnk" id="sclear">Clear</button><button class="lnk" id="spic">Use a photo</button></div><div id="tray"></div></div>`;camOn()}
+  drawTray();
+}
+function drawTray(){const t=$('#tray');if(!t)return;$('#cam')?.classList.toggle('used',scans.length>0);
+  t.innerHTML=scans.length?scans.map(x=>{const L=x.pids.map(p=>byId.get(p));return(L.length>1?'<p class="pick">Same art, more than one printing. Match the number.</p>':'')+L.map(c=>item(c,verdict(c))).join('')}).join(''):'<div class="empty"><b>Tap above to scan</b><span>Your scanned cards show up here</span></div>'}
+async function camOn(){
+  if(cam)return;const me_={busy:true};cam=me_;
+  if(!navigator.mediaDevices?.getUserMedia){me_.none=true;return tip('Tap here to take a photo')}
+  tip('Starting camera…');
+  try{
+    const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    if(cam!==me_)return s.getTracks().forEach(t=>t.stop());me_.s=s;const v=$('#cam video');v.srcObject=s;await v.play();
+    tip('Getting ready…');me_.m=await loadMatcher();if(cam!==me_)return;me_.busy=false;tip(READY);
+  }catch(e){if(cam!==me_)return;me_.none=true;me_.busy=false;tip(e?.name==='NotAllowedError'?'Camera is blocked. Tap to take a photo instead':'Tap here to take a photo')}
+}
+function grab(){ // the frame plus a margin, cut from the video at the size it is shown
+  const v=$('#cam video'),f=$('#cam .f').getBoundingClientRect(),V=v.getBoundingClientRect(),k=Math.max(V.width/v.videoWidth,V.height/v.videoHeight);
+  const ox=(v.videoWidth*k-V.width)/2,oy=(v.videoHeight*k-V.height)/2,p=f.width*.14,c=document.createElement('canvas'),w=f.width+2*p,h=f.height+2*p;
+  c.width=360;c.height=Math.round(360*h/w);c.getContext('2d').drawImage(v,(f.left-p-V.left+ox)/k,(f.top-p-V.top+oy)/k,w/k,h/k,0,0,c.width,c.height);
+  return[c,f.width/w];
+}
+// Looks only when tapped, and only at the card in the frame. A few quick looks per tap, so a small shake does not spoil it.
+async function shoot(){
+  const me_=cam;if(!me_)return;if(me_.none)return $('#photo').click();if(me_.busy||!me_.m)return;
+  me_.busy=true;const box=$('#cam');box.classList.add('busy');tip('Scanning…');let best=[];
+  try{for(let n=0;n<5;n++){await nap(n?70:20);if(cam!==me_)return;
+    const[c,w]=grab(),r=me_.m.track(c,w,n%2===1).filter(x=>byId.has(x.pid));if(r[0]&&(!best[0]||r[0].score>best[0].score))best=r;if(best[0]?.score>=SURE)break}}catch{best=[]}
+  if(cam!==me_)return;me_.busy=false;box.classList.remove('busy');
+  tip(found(best)?READY:'Not sure. Fill the frame, avoid glare, tap again');
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)camOff();else if(view==='scan'&&me()&&$('#cam'))camOn()});
+window.APP={loadMatcher,openCard,byId,SURE};
 
 /* ---------- invites: the message, the welcome page and the rules ---------- */
 // Change the rules here. They show on the welcome page, in the invite message and under the ? button.
@@ -384,27 +435,33 @@ function askAlerts(){
 }
 
 /* ---------- events ---------- */
-const hide=on=>{document.body.classList.toggle('scalp',on);$('#sc').setAttribute('aria-checked',on);store.set('hidepay',on)};hide(store.get('hidepay',false));
-$('#sc').onclick=()=>{hide(!document.body.classList.contains('scalp'));if(view==='rates')go('buy')};$('#help').onclick=intro;
+const hide=on=>{document.body.classList.toggle('scalp',on);$('#sc')?.setAttribute('aria-checked',on);store.set('hidepay',on)};hide(store.get('hidepay',false));
 for(const t of['gesturestart','gesturechange'])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
 // iPhones can still slide the whole page, so a drag that starts out sideways is stopped here. Up and down is left alone.
 {let x=0,y=0,way=0;addEventListener('touchstart',e=>{x=e.touches[0].clientX;y=e.touches[0].clientY;way=0},{passive:true});
 addEventListener('touchmove',e=>{const t=e.touches[0],a=Math.abs(t.clientX-x),b=Math.abs(t.clientY-y);if(!way&&a+b>3)way=a>b?1:2;
   if((way===1||e.touches.length>1)&&e.cancelable&&!/^(INPUT|TEXTAREA)$/.test(e.target.tagName))e.preventDefault()},{passive:false})}
-function go(v){hits=null;view=v;who=null;if(v!=='buy')$('#q').value='';say('');draw();scrollTo(0,0);if(v==='team')refresh()}
-for(const v of['buy','mine','rates','past','team'])$('#nav-'+v).onclick=()=>{if(v==='buy'&&view==='buy'&&!hits&&!$('#q').value)setF='';go(v)};       // tapping Buylist again closes the open set
-$('#q').oninput=()=>{hits=null;view='buy';say('');draw()};
+function go(v){view=v;who=null;if(v!=='buy')$('#q').value='';say('');shown=60;if(v!=='scan')camOff();draw();scrollTo(0,0);if(v==='team')refresh()}
+for(const v of VIEWS)$('#nav-'+v).onclick=()=>{if(v==='buy'&&view==='buy'&&!$('#q').value)setF='';go(v)};       // tapping Buylist again closes the open set
+$('#q').oninput=()=>{view='buy';shown=60;say('');draw()};
+$('#chips').onclick=e=>{const b=e.target.closest('[data-sort]');if(!b)return;sort=b.dataset.sort;store.set('sort',sort);shown=60;draw();scrollTo(0,0)};
+$('#chips').onchange=e=>{if(e.target.id==='setF'){e.target.blur();openSet(e.target.value)}};
 $('#photo').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)scan(f)};
-$('#bar').onclick=e=>{if(e.target.dataset.go)go(e.target.dataset.go)};
-$('#view').addEventListener('change',e=>{if(e.target.id==='setF'){e.target.blur();openSet(e.target.value)}});
 const sure=(b,t)=>{if(b.dataset.sure)return true;b.dataset.sure=1;b.textContent=t;return false};
 const copy=async(rows,msg)=>{await navigator.clipboard.writeText(rows.map(r=>r.map(x=>{x=String(x??'').replace(/[\t\r\n]+/g,' ');return /^[=+@-]/.test(x)?"'"+x:x}).join('\t')).join('\n'));say(msg);scrollTo(0,0)};
 const send=async text=>{if(navigator.share){try{return await navigator.share({text})}catch(x){if(x?.name==='AbortError')return}}await navigator.clipboard.writeText(text);say('Copied. Paste it into a message.');scrollTo(0,0)};
 const num=(s,lo,hi)=>{const n=parseFloat($(s).value);return isFinite(n)?Math.min(hi,Math.max(lo,n)):null};
 $('#view').addEventListener('click',async e=>{
   const c=e.target.closest('[data-c]');if(c)return openCard(byId.get(+c.dataset.c));
+  if(e.target.closest('#cam'))return shoot();
   const b=e.target.closest('button');if(!b||b.closest('#join'))return;const d=b.dataset;
   try{
+    if(b.id==='more')return more();
+    if(b.id==='sclear'){scans=[];return drawTray()}
+    if(b.id==='spic')return $('#photo').click();
+    if(b.id==='sc'){hide(!document.body.classList.contains('scalp'));return}
+    if(b.id==='help')return intro();
+    if(d.go)return go(d.go);
     if(d.seg){seg=d.seg;setF='';spot=0;return draw()}
     if(d.set)return openSet(d.set);
     if(b.id==='allS')return openSet('');
