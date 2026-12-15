@@ -136,7 +136,7 @@ const FIRE='<svg class="fi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.
 function item(c,vd){
   const h=have(c.p),k=cap(c),p=mkt(c,lowMode()?bestV(c):undefined),r=p==null?null:rateFor(c,TOTAL+p),out=k!=null&&h>=k,no=vd&&vd[0]!=='good';
   const st=no?`<span class="st ${vd[0]}">${esc(vd[1])}</span>`:`<span class="st">${h?FIRE+h+' sold · ':''}${k==null?'No limit':out?'<b class="bad">Filled</b>':(k-h)+' left'}</span>`;
-  return `<button class="item${out?' full':''}" data-c="${c.p}">${pic(c)}<span class="it"><b class="nm">${esc(c.n)}${c.no&&!c.n.includes(c.no)?' · '+esc(c.no):''}</b><span class="set">${esc(shelf(c))}</span>${st}${note(c)?`<span class="st warn">${esc(note(c))}</span>`:''}</span><span class="rt">${no||r==null?'':`<b class="pct mine">${pct(r)}%</b>`}<span class="price">${usd(p)}</span></span></button>`;
+  return `<button class="item${out?' full':''}" data-c="${c.p}">${pic(c)}<span class="it"><b class="nm">${esc(c.n)}${c.no&&!c.n.includes(c.no)?' · '+esc(c.no):''}</b><span class="set">${esc(shelf(c))}</span>${st}${note(c)?`<span class="st warn">${esc(note(c))}</span>`:''}</span><span class="rt">${no||r==null||!admin()?'':`<b class="pct mine">${pct(r)}%</b>`}<span class="price">${usd(p)}</span></span></button>`;
 }
 function find(q){const w=q.toLowerCase().split(/\s+/).filter(Boolean),o=[];if(!w.length)return o;
   for(const c of byId.values())if(w.every(x=>c.q.includes(x)))o.push(c);
@@ -156,7 +156,7 @@ function draw(){
 let spot=0;const openSet=n=>{if(!setF)spot=scrollY;setF=n;shown=60;draw();scrollTo(0,n?0:spot)};
 // Every card on the buylist in one list. Hot is what the team is buying most; ties go to the higher price.
 const pool=()=>POOL??=[...byId.values()].filter(lowMode()?lowOk:c=>high(c)&&listed(c)||low(c));
-const SORTS=[['hot','Hot',FIRE],['best','Best %','',' class="mine"'],['down','Price','↓'],['up','Price','↑']];
+const SORTS=[['hot','Hot',FIRE],['best','Best %','',' class="mine adm"'],['down','Price','↓'],['up','Price','↑']];
 function chips(names){
   if(document.activeElement?.id==='setF')return;
   $('#chips').innerHTML=`<label class="chip${setF?' on':''}"><span>${esc(setF||'All sets')}</span> ▾<select id="setF" aria-label="Set"><option value="">All sets</option>${names.map(n=>`<option ${n===setF?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`+
@@ -167,7 +167,7 @@ function drawBuy(V){
   const names=[...day.keys()].sort((a,b)=>day.get(b).localeCompare(day.get(a)));   // newest sets first
   if(setF&&!names.includes(setF))setF='';chips(names);
   const K=(setF?P.filter(c=>shelf(c)===setF):P).map(c=>{const p=mkt(c,lowMode()?bestV(c):undefined)??0;return[c,p,have(c.p),sort==='best'?rateFor(c,TOTAL+p)??0:0]});
-  K.sort({hot:(a,b)=>b[2]-a[2]||b[1]-a[1],best:(a,b)=>b[3]-a[3]||b[1]-a[1],down:(a,b)=>b[1]-a[1],up:(a,b)=>a[1]-b[1]}[sort]||((a,b)=>b[1]-a[1]));
+  const by=sort==='best'&&!admin()?'hot':sort;K.sort({hot:(a,b)=>b[2]-a[2]||b[1]-a[1],best:(a,b)=>b[3]-a[3]||b[1]-a[1],down:(a,b)=>b[1]-a[1],up:(a,b)=>a[1]-b[1]}[by]||((a,b)=>b[1]-a[1]));
   LIST=K.map(x=>x[0]);shown=Math.max(60,Math.min(shown,LIST.length));
   V.innerHTML=`${live===false?'<p class="warn">No signal. Counts may be out of date.</p>':''}<div class="list">${LIST.slice(0,shown).map(c=>item(c)).join('')}</div>${tail()}`;
 }
@@ -247,7 +247,7 @@ function openCard(c){
   ${admin()?`<fieldset><legend>Admin</legend><label for="ao">Buylist</label><select id="ao" style="width:100%"><option value="">Standard rules</option><option value="1" ${o?.listed===true?'selected':''}>Always on the list</option><option value="0" ${o?.listed===false?'selected':''}>Not wanted</option></select><div class="two"><div><label for="ac">Limit</label><input id="ac" inputmode="numeric" placeholder="Standard" value="${o?.cap??''}"></div><div><label for="an">Note</label><input id="an" maxlength="120" value="${esc(o?.note||'')}"></div></div><div class="acts"><button type="button" id="as">Save for everyone</button></div></fieldset>`:''}`;
   let stop='';
   const upd=()=>{const k=cap(c),l=left(c),p=mkt(c,v),n=parseInt($('#dq').value)||0,r=rateFor(c,sum(now(),val)+(p??0)*Math.max(1,n)),no=barred(c,v),ok=!no&&n>=1&&n<=200&&(l==null||n<=l);
-    $('#dd').innerHTML=`<dt>Market price</dt><dd>${usd(p)}</dd>${no?'':`${r==null?'':`<dt class="mine">You get (${pct(r)}%)</dt><dd class="good mine">${usd(p==null?null:p*r/100)}</dd>`}<dt>${k==null?'Limit':'Left for the team'}</dt><dd>${k==null?'None':`${l} of ${k}`}</dd>`}`;
+    $('#dd').innerHTML=`<dt>Market price</dt><dd>${usd(p)}</dd>${no?'':`${r==null?'':`<dt class="mine">You get${admin()?` (${pct(r)}%)`:''}</dt><dd class="good mine">${usd(p==null?null:p*r/100)}</dd>`}<dt>${k==null?'Limit':'Left for the team'}</dt><dd>${k==null?'None':`${l} of ${k}`}</dd>`}`;
     const w=$('#dw');w.className='verdict '+(stop||!ok?'bad':'');w.textContent=stop||(no?(lowMode()?'Not wanted: '+lowWhy(c,v)+'.':isShiny(c)&&mkt(c)>10?'Baby shinies over $10 can\'t be added.':'Cards under $1 can\'t be added.'):n<1||n>200?'Enter between 1 and 200.':l===0?'All taken.':!ok?`Only ${l} left.`:l==null?'':`${l-n} left after this.`);
     const b=$('#dl');b.disabled=!ok;b.textContent=no?'Not buying':vd[0]==='bad'?'Add anyway':'Lock it in'};
   d.oninput=e=>{stop='';if(e.target.id==='dv')v=e.target.value;if(['dv','dq'].includes(e.target.id))upd()};
